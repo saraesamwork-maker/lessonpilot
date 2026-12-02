@@ -1,121 +1,207 @@
-import type { CSSProperties } from 'react';
-import { LABELS, OPTION_LETTERS } from '../lib/labels';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { LABELS, formatDate, termShort, type PaperLabels } from '../lib/labels';
+import { groupQuestions, hasInlineBlank, type Group } from '../lib/groups';
+import { resolveSigners } from '../lib/people';
 import { applyVersion, hasCoverPage, totalMarks, type Paper as PaperT, type Question } from '../lib/quiz';
-import type { School } from '../lib/school';
+import quizBg from '../assets/templates/quiz-bg.jpg';
+import examBg from '../assets/templates/exam-bg.png';
 
 export type Part = 'all' | 'student' | 'key';
+export const TEMPLATE_BG = { quiz: quizBg, exam: examBg };
 
-export function paperSchool(p: PaperT, s: School) {
-  return { name: s.name, logo: s.logo, accent: s.accent || '#0B3048', teacher: p.teacher || s.teacher, principal: p.principal || s.principal };
+const mmToPx = (mm: number) => (mm * 96) / 25.4;
+
+/* ---------------------------------------------------------------- pagination */
+/** Splits blocks into A4 pages by measuring them at the real width. Blocks are never split; a heading travels with the block after it. */
+function usePagination(blocks: { key: string; node: ReactNode }[], contentWidthMm: number, capacityMm: number, dir: 'rtl' | 'ltr', signature: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pages, setPages] = useState<number[][] | null>(null);
+  const compute = () => {
+    const el = ref.current; if (!el) return;
+    const hs = Array.from(el.children).map((c) => (c as HTMLElement).getBoundingClientRect().height);
+    const cap = mmToPx(capacityMm);
+    const out: number[][] = [[]]; let used = 0;
+    hs.forEach((h, i) => {
+      const cur = out[out.length - 1];
+      if (cur.length && used + h > cap) { out.push([i]); used = h; } else { cur.push(i); used += h; }
+    });
+    setPages((prev) => (JSON.stringify(prev) === JSON.stringify(out) ? prev : out));
+  };
+  useLayoutEffect(() => { compute(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [signature, contentWidthMm, capacityMm]);
+  useEffect(() => { let on = true; document.fonts?.ready.then(() => { if (on) compute(); }); return () => { on = false; }; /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [signature]);
+  const measurer = (
+    <div ref={ref} className="measure" dir={dir} style={{ width: `${contentWidthMm}mm` }} aria-hidden="true">
+      {blocks.map((b) => <div key={b.key} className="blk">{b.node}</div>)}
+    </div>
+  );
+  return { measurer, pages: pages ?? [blocks.map((_, i) => i)] };
 }
-export type SchoolInfo = ReturnType<typeof paperSchool>;
 
-/** The label/value pairs shown in the details grid (empty values are skipped). */
-export function metaRows(p: PaperT, sc: SchoolInfo): [string, string][] {
-  const L = LABELS[p.lang];
-  return ([
-    [L.year, p.year], [L.term, p.term], [L.department, p.department], [L.grade, p.grade], [L.subject, p.subject], [L.section, p.section],
-    [L.date, p.date], [L.duration, p.duration ? `${p.duration} ${L.minutes}` : ''], [L.totalMarks, String(totalMarks(p) || '')], [L.teacher, sc.teacher],
-  ] as [string, string][]).filter(([, v]) => v);
-}
-
-function Cover({ p, sc }: { p: PaperT; sc: SchoolInfo }) {
-  const L = LABELS[p.lang];
-  const style = { '--accent': sc.accent } as CSSProperties;
-  const instr = p.instructions.filter((x) => x.trim());
-  const list = instr.length ? instr : p.kind === 'review' ? [] : L.defaultInstructions;
+/* ---------------------------------------------------------------- one A4 page */
+function Page({ bg, dir, lang, box, children, footer, accent }: { bg: string; dir: 'rtl' | 'ltr'; lang: string; box: { top: number; bottom: number; side: number }; children: ReactNode; footer?: ReactNode; accent?: string }) {
   return (
-    <section className="sheet cover" style={style} dir={p.lang === 'ar' ? 'rtl' : 'ltr'} lang={p.lang}>
-      <header className="cv-head">
-        {sc.logo ? <img src={sc.logo} alt="" className="cv-logo" /> : null}
-        <div><div className="cv-school">{sc.name}</div>{(p.year || p.term) && <div className="cv-sub">{[p.year, p.term].filter(Boolean).join(' · ')}</div>}</div>
-      </header>
-      <div className="cv-body">
-        <div className="cv-kind">{L.kind[p.kind]}{p.version ? ` · ${L.version} ${p.version}` : ''}</div>
-        <h1 className="cv-title">{p.title || p.subject || L.kind[p.kind]}</h1>
-        <div className="cv-meta">{metaRows(p, sc).map(([k, v]) => (<div key={k} className="cv-meta__row"><span>{k}</span><b>{v}</b></div>))}</div>
-        {p.showNameLine && (<div className="cv-fields"><div className="cv-line"><span>{L.name}</span><i /></div><div className="cv-line cv-line--short"><span>{L.section}</span><i /></div></div>)}
-        {p.showScoreBox && <div className="cv-score"><span>{L.score}</span><b>/ {totalMarks(p) || ''}</b></div>}
-        {list.length > 0 && <div className="cv-instr"><h3>{L.instructions}</h3><ol>{list.map((x, i) => <li key={i}>{x}</li>)}</ol></div>}
-      </div>
-      {(sc.principal || p.kind === 'midterm' || p.kind === 'final') && (
-        <footer className="cv-foot"><div>{L.principal}: <b>{sc.principal}</b></div><div className="cv-sign">{L.signature}: <i /></div></footer>
-      )}
+    <section className="pg" dir={dir} lang={lang} style={accent ? ({ '--accent': accent } as CSSProperties) : undefined}>
+      <img className="pg__bg" src={bg} alt="" />
+      <div className="pg__content" style={{ top: `${box.top}mm`, bottom: `${box.bottom}mm`, left: `${box.side}mm`, right: `${box.side}mm` }}>{children}</div>
+      {footer}
     </section>
   );
 }
 
-function Lines({ n }: { n: number }) {
-  return <div className="ans-lines">{Array.from({ length: Math.max(1, n) }, (_, i) => <i key={i} />)}</div>;
-}
-
-function Q({ q, n, p }: { q: Question; n: number; p: PaperT }) {
+/* ---------------------------------------------------------------- question blocks */
+function Item({ q, n, p, showMarks }: { q: Question; n: number; p: PaperT; showMarks: boolean }) {
   const L = LABELS[p.lang];
-  const letters = OPTION_LETTERS[p.lang];
-  const m = q.marks > 0 ? `${q.marks} ${q.marks === 1 ? L.mark : L.marks}` : '';
+  const marks = showMarks && q.marks > 0 ? <em className="q__marks">({q.marks})</em> : null;
   return (
     <div className="q">
-      <div className="q__head"><b className="q__n">{n}.</b><span className="q__text">{q.text || '—'}</span>{m && <em className="q__marks">({m})</em>}</div>
-      {q.type === 'mcq' && (
-        <ol className={`q__opts ${q.options.every((o) => o.length < 28) ? 'q__opts--grid' : ''}`}>
-          {q.options.map((o, i) => <li key={i}><span className="q__box" aria-hidden />{letters[i]}) {o}</li>)}
-        </ol>
-      )}
-      {q.type === 'tf' && <div className="q__tf"><span><span className="q__box" aria-hidden />{L.tf[0]}</span><span><span className="q__box" aria-hidden />{L.tf[1]}</span></div>}
+      <div className="q__head">
+        <span className="q__n">{n}.</span>
+        <span className="q__text">{q.type === 'tf' && <span className="q__tfbox">(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)</span>}{q.text || '—'}</span>{marks}
+      </div>
+      {q.type === 'mcq' && <ol className="q__opts">{q.options.map((o, i) => <li key={i}><span className="q__l">{L.letters[i]}.</span>{o}</li>)}</ol>}
       {q.type === 'short' && <Lines n={q.lines || 2} />}
-      {q.type === 'fill' && <Lines n={1} />}
+      {q.type === 'fill' && !hasInlineBlank(q.text) && <Lines n={1} />}
       {q.type === 'essay' && <Lines n={q.lines || 6} />}
     </div>
   );
 }
+function Lines({ n }: { n: number }) { return <div className="ans-lines">{Array.from({ length: Math.max(1, n) }, (_, i) => <i key={i} />)}</div>; }
 
-function Key({ p, qs }: { p: PaperT; qs: Question[] }) {
-  const L = LABELS[p.lang];
-  const letters = OPTION_LETTERS[p.lang];
-  const ans = (q: Question) => (q.type === 'mcq' ? (q.correct === null ? '' : `${letters[q.correct]}) ${q.options[q.correct] ?? ''}`) : q.type === 'tf' ? (q.tf ? L.tf[0] : L.tf[1]) : q.answer);
+function GroupHead({ g, L }: { g: Group; L: PaperLabels }) {
   return (
-    <section className="sheet key" dir={p.lang === 'ar' ? 'rtl' : 'ltr'} lang={p.lang}>
-      <h2>{L.answerKey} — {p.title || p.subject || L.kind[p.kind]}{p.version ? ` (${L.version} ${p.version})` : ''}</h2>
-      <table className="key-table">
-        <thead><tr><th>#</th><th>{L.model}</th><th>{L.marks}</th></tr></thead>
-        <tbody>
-          {qs.map((q, i) => <tr key={q.id}><td>{i + 1}</td><td>{ans(q) || '—'}</td><td>{q.marks}</td></tr>)}
-          <tr className="key-total"><td colSpan={2}>{L.totalMarks}</td><td>{totalMarks(p)}</td></tr>
-        </tbody>
-      </table>
-    </section>
+    <div className="qh"><span className="qh__t">{L.q}{g.n}/ {L.groupTitle[g.type]}</span><span className="qh__s"><i />/ {g.marks}</span></div>
   );
 }
 
-export function PaperView({ paper, school, part }: { paper: PaperT; school: School; part: Part }) {
-  const sc = paperSchool(paper, school);
+/** The quiz-sheet title: "Term 1 | Quiz no. 1 | Grade 11", the student line and the small details row. */
+function QuizHead({ p }: { p: PaperT }) {
+  const L = LABELS[p.lang];
+  const no = p.quizNo.trim();
+  const center = p.kind === 'quiz' ? (no ? `${L.quizNo} ${no}` : L.kind.quiz) : p.kind === 'worksheet' ? (no ? `${L.worksheetNo} ${no}` : L.kind.worksheet) : (no ? `${L.reviewNo} ${no}` : L.kind.review);
+  const small = [p.subject && `${L.subject}: ${p.subject}`, p.title && `${L.topic}: ${p.title}`, p.date && `${L.date}: ${formatDate(p.date)}`, p.version && `${L.version} ${p.version}`].filter(Boolean) as string[];
+  return (
+    <div className="qk">
+      <div className="qk__row"><span>{termShort(p.lang, p.term)}</span><span>{center}</span><span>{p.grade}</span></div>
+      <div className="qk__name">{L.studentName}: <i /></div>
+      {small.length > 0 && <div className="qk__small">{small.map((x, i) => <span key={i}>{x}</span>)}</div>}
+      <hr />
+    </div>
+  );
+}
+
+function ExamStrip({ p }: { p: PaperT }) {
+  const L = LABELS[p.lang];
+  return <div className="qk qk--strip"><div className="qk__row"><span>{L.cover.examName(p.kind as 'midterm' | 'final', p.term)}</span><span>{p.subject}</span><span>{p.grade}</span></div><hr /></div>;
+}
+
+/* ---------------------------------------------------------------- exam cover (the school's examination cover sheet) */
+function ExamCover({ p }: { p: PaperT }) {
+  const L = LABELS[p.lang], C = L.cover;
+  const sg = resolveSigners(p);
+  const groups = groupQuestions(applyVersion(p));
+  const total = totalMarks(p);
+  const blank = '…………';
+  return (
+    <div className="ec">
+      {C.vision && <p className="ec__vision">{C.vision}</p>}
+      <p className="ec__ministry">{C.ministry}</p>
+      <p className="ec__school">{C.school} – {C.section(sg.stage)}</p>
+      <p className="ec__school">{C.department[p.track]}</p>
+      <div className="ec__banner">{C.sheet}</div>
+      <table className="ec__tbl ec__tbl--sand">
+        <tbody>
+          <tr><th>{C.subject}</th><td colSpan={3}>{p.subject}</td></tr>
+          <tr><th>{C.grade}</th><td>{p.grade}</td><th>{C.year}</th><td>{p.year}</td></tr>
+          <tr><th>{C.examination}</th><td colSpan={3}>{C.examName(p.kind as 'midterm' | 'final', p.term)}</td></tr>
+          <tr><th>{C.pages}</th><td>{p.pages}</td><th>{C.duration}</th><td>{p.duration ? `${p.duration} ${L.minutes}` : `${blank} ${L.minutes}`}</td></tr>
+          <tr><th>{C.date}</th><td>{p.date ? formatDate(p.date) : '…… / …… / 20……'}</td><th>{C.totalMarks}</th><td>{total || ''}</td></tr>
+        </tbody>
+      </table>
+      <p className="ec__note">{C.pagesNote}</p>
+      <table className="ec__tbl ec__tbl--blue">
+        <tbody>
+          <tr><th>{C.firstName}</th><td /><th>{C.lastName}</th><td /></tr>
+          <tr><th>{C.studentNumber}</th><td /><th>{C.signature}</th><td /></tr>
+        </tbody>
+      </table>
+      <p className="ec__h">{C.instructionsTitle}</p>
+      <ol className="ec__instr">{C.instructions.map((x, i) => <li key={i}>{x}</li>)}</ol>
+      <p className="ec__h ec__h--it">{C.examiner}</p>
+      <table className="ec__tbl ec__tbl--marks">
+        <thead><tr><th>{C.question}</th><th>{C.totalMark}</th><th>{C.studentMark}</th></tr></thead>
+        <tbody>
+          {groups.map((g) => <tr key={g.n}><th>{C.questionNo(g.n)}</th><td>{g.marks}</td><td /></tr>)}
+          <tr><th>{C.bonus}</th><td /><td /></tr>
+          <tr className="ec__total"><th>{C.total}</th><td>{total}</td><td /></tr>
+        </tbody>
+      </table>
+      <table className="ec__tbl ec__sign">
+        <tbody><tr>
+          <td>{C.correctedBy} {blank}</td><td>{C.revisedBy} {blank}</td><td>{C.supervisor} {sg.hod}</td><td>{C.principal} {sg.principal || blank}</td>
+        </tr></tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- answer key */
+function keyAnswer(q: Question, L: PaperLabels) {
+  return q.type === 'mcq' ? (q.correct === null ? '' : `${L.letters[q.correct]}. ${q.options[q.correct] ?? ''}`) : q.type === 'tf' ? (q.tf ? L.tf[0] : L.tf[1]) : q.answer;
+}
+
+/* ---------------------------------------------------------------- the whole paper */
+export function PaperView({ paper, part }: { paper: PaperT; part: Part }) {
   const L = LABELS[paper.lang];
-  const qs = applyVersion(paper);
+  const dir = paper.lang === 'ar' ? 'rtl' : 'ltr';
+  const sg = resolveSigners(paper);
+  const qs = useMemo(() => applyVersion(paper), [paper]);
+  const groups = useMemo(() => groupQuestions(qs), [qs]);
   const cover = hasCoverPage(paper.kind);
-  const showCover = cover && (part === 'all' || part === 'student');
-  const showQs = (part === 'all' || part === 'student') && qs.length > 0;
-  const showKey = (part === 'all' || part === 'key') && qs.length > 0;
-  const info = [paper.subject, paper.grade, paper.section, paper.date, paper.duration ? `${paper.duration} ${L.minutes}` : ''].filter(Boolean);
+  const wantStudent = part === 'all' || part === 'student';
+  const wantKey = part === 'all' || part === 'key';
+
+  const qBlocks = useMemo(() => {
+    const out: { key: string; node: ReactNode }[] = [{ key: 'head', node: cover ? <ExamStrip p={paper} /> : <QuizHead p={paper} /> }];
+    groups.forEach((g) => g.items.forEach((q, i) => {
+      const item = <Item q={q} n={i + 1} p={paper} showMarks={g.mixedMarks} />;
+      out.push({ key: q.id, node: i === 0 ? <><GroupHead g={g} L={L} />{item}</> : item });
+    }));
+    return out;
+  }, [groups, paper, cover, L]);
+  const sigQ = JSON.stringify([paper.lang, paper.kind, paper.title, paper.subject, paper.grade, paper.term, paper.date, paper.quizNo, paper.version, qs.map((q) => [q.text, q.options, q.type, q.marks, q.lines])]);
+  const qp = usePagination(qBlocks, 154, 205, dir, sigQ);
+
+  const kBlocks = useMemo(() => {
+    const out: { key: string; node: ReactNode }[] = [{ key: 'h', node: <h2 className="key__h">{L.answerKey} — {paper.title || paper.subject || L.kind[paper.kind]}{paper.version ? ` (${L.version} ${paper.version})` : ''}</h2> }];
+    groups.forEach((g) => g.items.forEach((q, i) => out.push({ key: `k${q.id}`, node: <div className="key__row"><b>{L.keyOrdinal(g.n, i + 1)}</b><span>{keyAnswer(q, L) || '—'}</span><em>{q.marks}</em></div> })));
+    out.push({ key: 'kt', node: <div className="key__row key__row--total"><b>{L.total}</b><span /><em>{totalMarks(paper)}</em></div> });
+    return out;
+  }, [groups, paper, L]);
+  const kp = usePagination(kBlocks, 154, 205, dir, sigQ + 'k');
+
+  const footer = (
+    <div className="pg__footer" dir="rtl" lang="ar">
+      {sg.viceAr && <div>{LABELS.ar.vice}: {sg.viceAr}</div>}
+      <div>{LABELS.ar.principal}: {sg.principalAr || '……………'}</div>
+    </div>
+  );
+  const body = { top: 44, bottom: 48, side: 28 };
+  const pagesOf = (pages: number[][], blocks: { key: string; node: ReactNode }[]) => pages.filter((pg) => pg.length).map((pg, i) => (
+    { i, nodes: pg.map((bi) => <div key={blocks[bi].key} className="blk">{blocks[bi].node}</div>) }
+  ));
+
   return (
     <div className="paper">
-      {showCover && <Cover p={paper} sc={sc} />}
-      {showQs && (
-        <section className="sheet body" style={{ '--accent': sc.accent } as CSSProperties} dir={paper.lang === 'ar' ? 'rtl' : 'ltr'} lang={paper.lang}>
-          {!cover && (
-            <header className="qp-head">
-              <div className="qp-top">
-                {sc.logo && <img src={sc.logo} alt="" className="qp-logo" />}
-                <div><div className="qp-school">{[sc.name, paper.year, paper.term].filter(Boolean).join(' · ')}</div><h1 className="qp-title">{paper.title || paper.subject || L.kind[paper.kind]}{paper.version ? ` · ${L.version} ${paper.version}` : ''}</h1></div>
-                {paper.showScoreBox && <div className="qp-score"><span>{L.score}</span><b>/ {totalMarks(paper)}</b></div>}
-              </div>
-              <div className="qp-info"><span>{L.kind[paper.kind]}</span>{info.map((x, i) => <span key={i}>{x}</span>)}</div>
-              {paper.showNameLine && <div className="cv-fields cv-fields--row"><div className="cv-line"><span>{L.name}</span><i /></div><div className="cv-line cv-line--short"><span>{L.section}</span><i /></div></div>}
-            </header>
-          )}
-          {qs.map((q, i) => <Q key={q.id} q={q} n={i + 1} p={paper} />)}
-        </section>
+      {wantStudent && cover && (
+        <Page bg={examBg} dir={dir} lang={paper.lang} box={{ top: 29, bottom: 26, side: 19 }} accent="#1A2D4C"><ExamCover p={paper} /></Page>
       )}
-      {showKey && <Key p={paper} qs={qs} />}
+      {wantStudent && groups.length > 0 && pagesOf(qp.pages, qBlocks).map((pg) => (
+        <Page key={`q${pg.i}`} bg={quizBg} dir={dir} lang={paper.lang} box={body} footer={footer}>{pg.nodes}</Page>
+      ))}
+      {wantKey && groups.length > 0 && pagesOf(kp.pages, kBlocks).map((pg) => (
+        <Page key={`k${pg.i}`} bg={quizBg} dir={dir} lang={paper.lang} box={body} footer={footer}>{pg.nodes}</Page>
+      ))}
+      {qp.measurer}{kp.measurer}
     </div>
   );
 }

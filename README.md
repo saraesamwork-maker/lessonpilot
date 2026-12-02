@@ -4,8 +4,8 @@ A free, private toolbox for teachers. It runs entirely in the browser: no server
 
 | Tool | What it does |
 |---|---|
-| **Exam** | Pick quiz, midterm, final or review. Fill the details once (program general/international, year, term, department, grade, subject, teacher, principal). Paste or upload all the questions in one box (or write them one by one), then download a PDF or Word file with a school cover, an answer key and optional versions A–D. |
-| **Worksheet** | The same flow with a compact header instead of a cover page. |
+| **Exam** | Pick quiz, midterm, final or review. Fill the details (section National/International, language, year, term, grade, subject, date, duration, pages). Paste or upload all the questions in one box (or write them one by one), then download PDF or Word. **Midterm and final** use the school's *Examination Cover Sheet*; **quizzes, worksheets and review sheets** use the school's quiz sheet. Questions are grouped like the sheet (Q1/ Select the correct answer: … / 4). |
+| **Worksheet** | The same flow on the quiz sheet. |
 | **Class game** | Choose format (screen game as one HTML file, printable, or no-tech movement activity), style, subject, grade and topic. You get a complete prompt to paste into Gemini or ChatGPT. |
 | **Data analysis** | Upload or paste class scores (Excel / CSV). Charts, class statistics, per-question difficulty and discrimination, groups (support / on track / challenge), suggested reteaching groups, printable report and CSV. |
 | More | Prompts for lesson plans, quiz questions, differentiation, feedback, parent messages and rubrics. School name, logo, principal and teacher defaults. |
@@ -45,3 +45,14 @@ No environment variables or secrets are needed. Do not add API keys to this proj
 Verified: unit tests for the importer, shuffling, statistics and prompts; a browser run (Chromium) covering all four tools in Arabic and English, logo upload, Word export structure, PDF print output, CSV/XLSX input, and no horizontal overflow at phone width; Word output rendered through LibreOffice.
 
 Not verified: opening exported files in Microsoft Word itself; printing on real printers; use by real teachers; screen-reader testing; Safari / Firefox (only Chromium was run). The statistics are standard classroom item-analysis measures and are an aid to judgement, not a verdict on any student.
+
+## School templates and who signs
+
+The two page backgrounds are the school's own Word templates (`src/assets/templates/quiz-bg.jpg`, `exam-bg.png`), used as full-page backgrounds in the preview, the PDF (browser print) and the Word file. Names are filled by rule (`src/lib/people.ts`), and can be overridden under "More" in the details step:
+
+- Principal: grades 1-6 Ms. Maryam Abdulqader; grades 7-12 Ms. Najlaa Almulhim.
+- Academic supervisor / head of department on the exam cover: National section Ms. Fatimah AlAsaaf; International section Ms. Peryhan Mohamed.
+- Vice principal on the quiz footer: suggested only for grades 7-12 (Ms. Maryam Almulhim, as on the school's sample quiz); blank for grades 1-6.
+- "( … ) Section" on the exam cover: suggested from the grade (Primary 1-6, Intermediate 7-9, Secondary 10-12).
+
+To be confirmed by the school: Arabic spellings of names given only in English, the Arabic translation of the exam cover (the school's template is English only), and the stage names above.

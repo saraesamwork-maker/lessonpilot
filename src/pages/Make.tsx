@@ -2,14 +2,14 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useI18n } from '../i18n';
 import { Field, Notice, Tabs } from '../components/ui';
-import { PaperView, type Part } from '../components/Paper';
+import { PaperView, TEMPLATE_BG, type Part } from '../components/Paper';
 import { QuestionsEditor } from '../components/QuestionsEditor';
 import { PasteQuestions } from '../components/PasteQuestions';
 import { usePapers } from '../lib/papers';
-import { useSchool } from '../lib/school';
 import { checkQuestions, hasCoverPage, totalMarks, type Paper, type Track } from '../lib/quiz';
 import { LABELS } from '../lib/labels';
-import { DEPARTMENTS, GRADES, SUBJECTS, TERMS, yearOptions, type L } from '../lib/options';
+import { resolveSigners } from '../lib/people';
+import { GRADES, SUBJECTS, TERMS, yearOptions, type L } from '../lib/options';
 import { saveBlob, safeName } from '../lib/download';
 import { readJson, writeJson } from '../lib/storage';
 import { DEFAULTS_KEY, type Defaults } from './Start';
@@ -19,7 +19,7 @@ type Upd = (patch: Partial<Paper> | ((p: Paper) => Partial<Paper>)) => void;
 
 /** When the paper language changes, translate values that came from the suggestion lists. */
 function translate(value: string, to: L): string {
-  for (const list of [GRADES, SUBJECTS, DEPARTMENTS, TERMS]) {
+  for (const list of [GRADES, SUBJECTS, TERMS]) {
     for (const from of ['ar', 'en'] as const) {
       const i = list[from].indexOf(value);
       if (i >= 0) return list[to][i];
@@ -33,7 +33,6 @@ export function Make() {
   const { t, lang } = useI18n();
   const [sp, setSp] = useSearchParams();
   const [papers, setPapers] = usePapers();
-  const [school] = useSchool();
   const paper = papers.find((p) => p.id === id);
   const step = (sp.get('step') as Step) || 'details';
   const go = (s: Step) => setSp({ step: s }, { replace: true });
@@ -57,7 +56,7 @@ export function Make() {
       </div>
       {step === 'details' && <Details paper={paper} update={update} next={() => go('questions')} />}
       {step === 'questions' && <QuestionsStep paper={paper} update={update} next={() => go('download')} />}
-      {step === 'download' && <Download paper={paper} school={school} update={update} fix={() => go('questions')} />}
+      {step === 'download' && <Download paper={paper} update={update} fix={() => go('questions')} />}
     </div>
   );
 }
@@ -74,19 +73,17 @@ function Combo({ id, label, value, options, onChange, ph }: { id: string; label:
 
 function Details({ paper, update, next }: { paper: Paper; update: Upd; next: () => void }) {
   const { t } = useI18n();
-  const [school] = useSchool();
   const exam = hasCoverPage(paper.kind);
   const L = paper.lang;
   const years = yearOptions();
-  const set = (patch: Partial<Paper>) => {
-    update(patch);
-    const keep = (['track', 'year', 'term', 'department', 'principal', 'teacher'] as const).filter((k) => k in patch);
+  const sg = resolveSigners(paper);
+  const remember = (patch: Partial<Paper>) => {
+    const keep = (['track', 'lang', 'year', 'term'] as const).filter((k) => k in patch);
     if (keep.length) writeJson(DEFAULTS_KEY, { ...readJson<Defaults>(DEFAULTS_KEY, {}), ...Object.fromEntries(keep.map((k) => [k, patch[k]])) });
   };
-  const setTrack = (track: Track) => {
-    const lang: L = track === 'international' ? 'en' : 'ar';
-    set({ track, lang, grade: translate(paper.grade, lang), subject: translate(paper.subject, lang), department: translate(paper.department, lang), term: translate(paper.term, lang) });
-  };
+  const set = (patch: Partial<Paper>) => { update(patch); remember(patch); };
+  const switchLang = (lang: L, extra: Partial<Paper> = {}) => set({ lang, ...extra, grade: translate(paper.grade, lang), subject: translate(paper.subject, lang), term: translate(paper.term, lang) });
+  const setTrack = (track: Track) => switchLang(track === 'international' ? 'en' : 'ar', { track });
   return (
     <div className="card form-grid">
       <Field label={t('make.track')} htmlFor="m-track" hint={t('make.trackHint')}>
@@ -94,21 +91,40 @@ function Details({ paper, update, next }: { paper: Paper; update: Upd; next: () 
           <option value="general">{t('make.track.general')}</option><option value="international">{t('make.track.international')}</option>
         </select>
       </Field>
+      <Field label={t('make.lang')} htmlFor="m-lang" hint={t('make.langHint')}>
+        <select id="m-lang" value={paper.lang} onChange={(e) => switchLang(e.target.value as L)}><option value="ar">العربية</option><option value="en">English</option></select>
+      </Field>
       <Combo id="m-year" label={t('make.year')} value={paper.year} options={years} ph={years[1]} onChange={(v) => set({ year: v })} />
       <Combo id="m-term" label={t('make.term')} value={paper.term} options={TERMS[L]} onChange={(v) => set({ term: v })} />
-      {exam && <Combo id="m-dept" label={t('make.department')} value={paper.department} options={DEPARTMENTS[L]} onChange={(v) => set({ department: v })} />}
       <Combo id="m-grade" label={t('make.grade')} value={paper.grade} options={GRADES[L]} onChange={(v) => set({ grade: v })} />
       <Combo id="m-subject" label={t('make.subject')} value={paper.subject} options={SUBJECTS[L]} onChange={(v) => set({ subject: v })} />
-      <Field label={paper.kind === 'worksheet' || paper.kind === 'quiz' ? t('make.topic') : t('make.titleOpt')} htmlFor="m-title"><input id="m-title" value={paper.title} dir="auto" onChange={(e) => set({ title: e.target.value })} /></Field>
-      <Field label={t('make.teacher')} htmlFor="m-teacher"><input id="m-teacher" value={paper.teacher} dir="auto" placeholder={school.teacher} onChange={(e) => set({ teacher: e.target.value })} /></Field>
-      {exam && <Field label={t('make.principal')} htmlFor="m-principal"><input id="m-principal" value={paper.principal} dir="auto" placeholder={school.principal} onChange={(e) => set({ principal: e.target.value })} /></Field>}
-      <Field label={t('make.date')} htmlFor="m-date"><input id="m-date" value={paper.date} dir="auto" onChange={(e) => set({ date: e.target.value })} /></Field>
-      {paper.kind !== 'worksheet' && <Field label={t('make.duration')} htmlFor="m-dur"><input id="m-dur" inputMode="numeric" value={paper.duration} onChange={(e) => set({ duration: e.target.value })} placeholder="45" /></Field>}
-      <div className="form-grid__wide row">
-        <label className="check"><input type="checkbox" checked={paper.showNameLine} onChange={(e) => set({ showNameLine: e.target.checked })} /> {t('make.nameLine')}</label>
-        <label className="check"><input type="checkbox" checked={paper.showScoreBox} onChange={(e) => set({ showScoreBox: e.target.checked })} /> {t('make.scoreBox')}</label>
+      <Field label={t('make.date')} htmlFor="m-date"><input id="m-date" type="date" value={/^\d{4}-\d{2}-\d{2}$/.test(paper.date) ? paper.date : ''} onChange={(e) => set({ date: e.target.value })} /></Field>
+      {exam ? (
+        <>
+          <Field label={t('make.duration')} htmlFor="m-dur"><input id="m-dur" inputMode="numeric" value={paper.duration} onChange={(e) => set({ duration: e.target.value })} placeholder="45" /></Field>
+          <Field label={t('make.pages')} htmlFor="m-pages" hint={t('make.pagesHint')}><input id="m-pages" inputMode="numeric" value={paper.pages} onChange={(e) => set({ pages: e.target.value })} /></Field>
+        </>
+      ) : (
+        <>
+          <Field label={t('make.number')} htmlFor="m-no"><input id="m-no" inputMode="numeric" value={paper.quizNo} onChange={(e) => set({ quizNo: e.target.value })} placeholder="1" /></Field>
+          <Field label={t('make.topic')} htmlFor="m-title"><input id="m-title" value={paper.title} dir="auto" onChange={(e) => set({ title: e.target.value })} /></Field>
+        </>
+      )}
+      <div className="form-grid__wide signers" aria-label={t('make.signers')}>
+        <b>{t('make.signers')}</b>
+        <span>{t('make.principal')}: <em>{sg.principal || t('make.unknown')}</em></span>
+        {exam && <span>{t('make.hod')}: <em>{sg.hod}</em></span>}
+        {!exam && sg.vice && <span>{t('make.vice')}: <em>{sg.vice}</em></span>}
       </div>
-      {!school.name && <div className="form-grid__wide"><Notice kind="info">{t('make.noSchool')} <Link to="/school">{t('make.setSchool')}</Link></Notice></div>}
+      <details className="form-grid__wide more">
+        <summary>{t('make.more')}</summary>
+        <div className="form-grid">
+          <Field label={t('make.principal')} htmlFor="m-pr"><input id="m-pr" value={paper.principal} dir="auto" placeholder={sg.principal} onChange={(e) => set({ principal: e.target.value })} /></Field>
+          {exam && <Field label={t('make.hod')} htmlFor="m-hod"><input id="m-hod" value={paper.hod} dir="auto" placeholder={sg.hod} onChange={(e) => set({ hod: e.target.value })} /></Field>}
+          {exam && <Field label={t('make.stage')} htmlFor="m-stage"><input id="m-stage" value={paper.stage} dir="auto" placeholder={sg.stage} onChange={(e) => set({ stage: e.target.value })} /></Field>}
+          {!exam && <Field label={t('make.vice')} htmlFor="m-vice"><input id="m-vice" value={paper.vice} dir="auto" placeholder={sg.vice} onChange={(e) => set({ vice: e.target.value })} /></Field>}
+        </div>
+      </details>
       <div className="form-grid__wide row row--end"><button className="btn btn--primary" onClick={next}>{t('make.next')}</button></div>
     </div>
   );
@@ -128,7 +144,7 @@ function QuestionsStep({ paper, update, next }: { paper: Paper; update: Upd; nex
 }
 
 /* ------------------------------------------------------------------ step 3: download */
-function Download({ paper, school, update, fix }: { paper: Paper; school: ReturnType<typeof useSchool>[0]; update: Upd; fix: () => void }) {
+function Download({ paper, update, fix }: { paper: Paper; update: Upd; fix: () => void }) {
   const { t } = useI18n();
   const [part, setPart] = useState<Part>('all');
   const [busy, setBusy] = useState(false);
@@ -138,9 +154,9 @@ function Download({ paper, school, update, fix }: { paper: Paper; school: Return
   const docx = async () => {
     setBusy(true); setErr('');
     try {
-      const { buildPaperDocx, loadLogo } = await import('../lib/docx');
-      const logo = school.logo ? await loadLogo(school.logo) : null;
-      saveBlob(await buildPaperDocx(paper, school, part, logo), `${safeName(paper.title || paper.subject || LABELS[paper.lang].kind[paper.kind])}${part === 'key' ? '-key' : ''}.docx`);
+      const { buildPaperDocx, loadBackgrounds } = await import('../lib/docx'); // loaded only when needed to keep the first page fast
+      const bg = await loadBackgrounds(TEMPLATE_BG);
+      saveBlob(await buildPaperDocx(paper, part, bg), `${safeName(paper.title || paper.subject || LABELS[paper.lang].kind[paper.kind])}${part === 'key' ? '-key' : ''}.docx`);
     } catch { setErr(t('preview.docxFail')); } finally { setBusy(false); }
   };
   if (paper.questions.length === 0) return (<Notice kind="warn">{t('make.noQuestions')} <button className="btn btn--sm" onClick={fix}>{t('make.addQuestions')}</button></Notice>);
@@ -161,7 +177,7 @@ function Download({ paper, school, update, fix }: { paper: Paper; school: Return
         <p className="field__hint">{t('preview.printHint')} · {t('papers.qCount', { n: paper.questions.length })} · {t('papers.marks', { n: totalMarks(paper) })}</p>
         {err && <Notice kind="err">{err}</Notice>}
       </div>
-      <div className="preview-frame"><PaperView paper={paper} school={school} part={part} /></div>
+      <div className="preview-frame"><PaperView paper={paper} part={part} /></div>
     </div>
   );
 }

@@ -14,7 +14,7 @@ export const DEPARTMENTS = num(
   ['Primary', 'Middle School', 'High School', 'Science Department', 'Mathematics Department', 'Languages Department', 'Humanities Department', 'Islamic Studies Department', 'Technology Department'],
   ['المرحلة الابتدائية', 'المرحلة المتوسطة', 'المرحلة الثانوية', 'قسم العلوم', 'قسم الرياضيات', 'قسم اللغات', 'قسم الإنسانيات', 'قسم الدراسات الإسلامية', 'قسم التقنية'],
 );
-export const TERMS = num(['First Term', 'Second Term', 'Third Term'], ['الفصل الدراسي الأول', 'الفصل الدراسي الثاني', 'الفصل الدراسي الثالث']);
+export const TERMS = num(['First Term', 'Second Term'], ['الفصل الدراسي الأول', 'الفصل الدراسي الثاني']);
 
 /** Three academic years around today, in school-year form (e.g. 2026-2027). */
 export function yearOptions(now = new Date()): string[] {

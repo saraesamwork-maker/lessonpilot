@@ -1,131 +1,161 @@
 import {
-  AlignmentType, BorderStyle, Document, ImageRun, LineRuleType, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType, PageBreak, type ParagraphChild,
+  AlignmentType, BorderStyle, Document, Footer, Header, HeightRule, HorizontalPositionRelativeFrom, ImageRun, LeaderType, LineRuleType, Packer, Paragraph, ShadingType, Tab, TabStopType,
+  Table, TableCell, TableLayoutType, TableRow, TextRun, TextWrappingType, VerticalAlign, VerticalPositionRelativeFrom, WidthType, convertMillimetersToTwip as mm,
+  type ParagraphChild,
 } from 'docx';
-import { LABELS, OPTION_LETTERS } from './labels';
+import { LABELS, formatDate, termShort, type PaperLabels } from './labels';
+import { groupQuestions, hasInlineBlank, type Group } from './groups';
 import { applyVersion, hasCoverPage, totalMarks, type Paper, type Question } from './quiz';
-import type { School } from './school';
+import { resolveSigners } from './people';
 
 export type Part = 'all' | 'student' | 'key';
-const FONT = 'Arial';
-const hex = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c.slice(1).toUpperCase() : '0B3048');
+export interface Backgrounds { quiz: { data: Uint8Array; type: 'jpg' | 'png' }; exam: { data: Uint8Array; type: 'jpg' | 'png' } }
 
-interface Logo { data: Uint8Array; w: number; h: number }
+const NAVY = '1A2D4C', GOLD = 'D3B471', SAND = 'F2F0EA', BLUE = 'EAEEF4', GREY = '555555';
+const PX_W = Math.round((210 / 25.4) * 96), PX_H = Math.round((297 / 25.4) * 96);
 
-export async function loadLogo(dataUrl: string): Promise<Logo | null> {
-  if (!dataUrl.startsWith('data:image/png')) return null;
-  try {
-    const bin = atob(dataUrl.split(',')[1]);
-    const data = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-    const dims = await new Promise<{ w: number; h: number }>((res, rej) => { const i = new Image(); i.onload = () => res({ w: i.width, h: i.height }); i.onerror = rej; i.src = dataUrl; });
-    return { data, ...dims };
-  } catch { return null; }
+/** Fetches the two page backgrounds (the school's own templates) so they can be embedded in the Word file. */
+export async function loadBackgrounds(urls: { quiz: string; exam: string }): Promise<Backgrounds> {
+  const get = async (u: string, type: 'jpg' | 'png') => ({ data: new Uint8Array(await (await fetch(u)).arrayBuffer()), type });
+  return { quiz: await get(urls.quiz, 'jpg'), exam: await get(urls.exam, 'png') };
 }
 
-export async function buildPaperDocx(paper: Paper, school: School, part: Part, logo: Logo | null): Promise<Blob> {
-  const L = LABELS[paper.lang];
+export async function buildPaperDocx(paper: Paper, part: Part, bg: Backgrounds): Promise<Blob> {
+  const L: PaperLabels = LABELS[paper.lang];
+  const C = L.cover;
   const rtl = paper.lang === 'ar';
-  const accent = hex(school.accent);
-  const sc = { name: school.name, teacher: paper.teacher || school.teacher, principal: paper.principal || school.principal };
-  const useLogo = logo;
-  const start = AlignmentType.START, end = AlignmentType.END;
+  const sg = resolveSigners(paper);
+  const qs = applyVersion(paper);
+  const groups = groupQuestions(qs);
+  const total = totalMarks(paper);
+  const START = AlignmentType.START, END = AlignmentType.END, CENTER = AlignmentType.CENTER;
 
-  const run = (text: string, o: { bold?: boolean; size?: number; color?: string; italics?: boolean } = {}) =>
-    new TextRun({ text, font: { ascii: FONT, hAnsi: FONT, cs: FONT, eastAsia: FONT }, rightToLeft: rtl, bold: o.bold, boldComplexScript: o.bold, size: (o.size ?? 11) * 2, sizeComplexScript: (o.size ?? 11) * 2, color: o.color, italics: o.italics });
-  const p = (children: string | ParagraphChild[], o: { align?: (typeof AlignmentType)[keyof typeof AlignmentType]; before?: number; after?: number; indent?: number; size?: number; bold?: boolean; color?: string; keepNext?: boolean; pageBreakBefore?: boolean } = {}) =>
+  const font = (face: string) => ({ ascii: face, hAnsi: face, cs: face, eastAsia: face });
+  const run = (text: string, o: { bold?: boolean; size?: number; color?: string; italics?: boolean; face?: string } = {}) =>
+    new TextRun({ text, font: font(o.face ?? 'Calibri'), rightToLeft: rtl, bold: o.bold, boldComplexScript: o.bold, italics: o.italics, size: Math.round((o.size ?? 11) * 2), sizeComplexScript: Math.round((o.size ?? 11) * 2), color: o.color });
+  const para = (children: string | ParagraphChild[], o: { align?: (typeof AlignmentType)[keyof typeof AlignmentType]; before?: number; after?: number; indent?: number; size?: number; bold?: boolean; color?: string; italics?: boolean; keepNext?: boolean; face?: string; tabs?: boolean } = {}) =>
     new Paragraph({
-      bidirectional: rtl, alignment: o.align ?? start, keepNext: o.keepNext, pageBreakBefore: o.pageBreakBefore,
-      spacing: { before: (o.before ?? 0) * 20, after: (o.after ?? 6) * 20, line: 300, lineRule: LineRuleType.AUTO },
-      indent: o.indent ? { start: o.indent * 20 } : undefined,
-      children: typeof children === 'string' ? [run(children, { size: o.size, bold: o.bold, color: o.color })] : children,
+      bidirectional: rtl, alignment: o.align ?? START, keepNext: o.keepNext,
+      spacing: { before: Math.round((o.before ?? 0) * 20), after: Math.round((o.after ?? 4) * 20), line: 276, lineRule: LineRuleType.AUTO },
+      indent: o.indent ? { start: mm(o.indent) } : undefined,
+      children: typeof children === 'string' ? [run(children, { size: o.size, bold: o.bold, color: o.color, italics: o.italics, face: o.face })] : children,
     });
 
-  const border = { style: BorderStyle.SINGLE, size: 4, color: 'C9D3DA' };
-  const cell = (children: Paragraph[], o: { fill?: string; w?: number } = {}) =>
-    new TableCell({ children, width: o.w ? { size: o.w, type: WidthType.PERCENTAGE } : undefined, shading: o.fill ? { type: ShadingType.CLEAR, fill: o.fill, color: 'auto' } : undefined, margins: { top: 80, bottom: 80, left: 120, right: 120 }, borders: { top: border, bottom: border, left: border, right: border } });
-  const table = (rows: TableRow[]) => new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE }, visuallyRightToLeft: rtl });
+  /* ---- page background: the school's template image, behind the text, on every page of the section ---- */
+  const background = (b: Backgrounds['quiz']) => new Header({ children: [new Paragraph({ spacing: { before: 0, after: 0 }, children: [new ImageRun({
+    type: b.type, data: b.data, transformation: { width: PX_W, height: PX_H },
+    floating: { horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: 0 }, verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: 0 }, behindDocument: true, allowOverlap: true, lockAnchor: true, wrap: { type: TextWrappingType.NONE } },
+  })] })] });
 
-  const metaPairs = ([[L.year, paper.year], [L.term, paper.term], [L.department, paper.department], [L.grade, paper.grade], [L.subject, paper.subject], [L.section, paper.section], [L.date, paper.date], [L.duration, paper.duration ? `${paper.duration} ${L.minutes}` : ''], [L.totalMarks, String(totalMarks(paper) || '')], [L.teacher, sc.teacher]] as [string, string][]).filter(([, v]) => v);
+  const line = { style: BorderStyle.SINGLE, size: 4, color: '4A4F5A' };
+  const box = { top: line, bottom: line, left: line, right: line };
+  const cell = (children: Paragraph[], o: { fill?: string; w: number; span?: number; h?: number } = { w: 25 }) =>
+    new TableCell({ children, width: { size: o.w, type: WidthType.PERCENTAGE }, columnSpan: o.span, shading: o.fill ? { type: ShadingType.CLEAR, fill: o.fill, color: 'auto' } : undefined, verticalAlign: VerticalAlign.CENTER, margins: { top: 50, bottom: 50, left: 90, right: 90 }, borders: box });
+  const row = (cells: TableCell[], h?: number) => new TableRow({ children: cells, cantSplit: true, height: h ? { value: mm(h), rule: HeightRule.ATLEAST } : undefined });
+  const table = (rows: TableRow[]) => new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE }, layout: TableLayoutType.FIXED, visuallyRightToLeft: rtl });
+  const lab = (t: string, fill: string, w = 25) => cell([para(t, { bold: true, size: 9, color: NAVY, after: 0 })], { fill, w });
+  const val = (t: string, w = 25, span?: number) => cell([para(t, { size: 9, after: 0 })], { w, span });
 
-  const logoPara = (w = 90) => useLogo ? [new Paragraph({ alignment: rtl ? end : start, bidirectional: rtl, spacing: { after: 120 }, children: [new ImageRun({ type: 'png', data: useLogo.data, transformation: { width: w, height: Math.round((w * useLogo.h) / useLogo.w) } })] })] : [];
-
-  const qs = applyVersion(paper);
-
-  /* ---------- cover ---------- */
-  const cover = (): (Paragraph | Table)[] => {
+  /* ---- examination cover sheet ---- */
+  const coverChildren = (): (Paragraph | Table)[] => {
     const out: (Paragraph | Table)[] = [];
-    const bandFill = accent, bandText = 'FFFFFF';
-    out.push(...logoPara());
-    if (sc.name) out.push(p([sc.name, paper.year, paper.term].filter(Boolean).join(' · '), { size: 16, bold: true, color: accent, after: 18 }));
-    out.push(table([new TableRow({ children: [cell([
-      p(`${L.kind[paper.kind]}${paper.version ? ` · ${L.version} ${paper.version}` : ''}`, { size: 12, bold: true, color: bandText, align: AlignmentType.CENTER, before: 10, after: 4 }),
-      p(paper.title || paper.subject || L.kind[paper.kind], { size: 26, bold: true, color: bandText, align: AlignmentType.CENTER, after: 10 })], { fill: bandFill })] })]));
-    out.push(p('', { after: 14 }));
-    if (metaPairs.length) {
-      out.push(table(Array.from({ length: Math.ceil(metaPairs.length / 2) }, (_, r) => new TableRow({ children: [0, 1].flatMap((c) => {
-        const m = metaPairs[r * 2 + c];
-        return m ? [cell([p(m[0], { size: 10, color: '5B6B76', after: 2 })], { fill: 'F3F6F8', w: 18 }), cell([p(m[1], { bold: true, after: 2 })], { w: 32 })] : [cell([p('')], { w: 18 }), cell([p('')], { w: 32 })];
-      }) }))));
-    }
-    if (paper.showNameLine) {
-      out.push(p('', { after: 14 }));
-      out.push(p([run(`${L.name}: `, { bold: true }), run('_'.repeat(34)), run(`    ${L.number}: `, { bold: true }), run('_'.repeat(8))], { after: 14 }));
-    }
-    if (paper.showScoreBox) out.push(p([run(`${L.score}:  `, { bold: true, size: 14 }), run(`______ / ${totalMarks(paper) || ''}`, { size: 14 })], { after: 14 }));
-    const given = paper.instructions.filter((x) => x.trim());
-    const instr = given.length ? given : paper.kind === 'review' ? [] : L.defaultInstructions;
-    if (instr.length) { out.push(p(L.instructions, { bold: true, size: 13, color: accent, before: 8, after: 4 })); instr.forEach((x, i) => out.push(p(`${i + 1}. ${x}`, { indent: 10, after: 3 }))); }
-    if (sc.principal || paper.kind === 'midterm' || paper.kind === 'final') out.push(p([run(`${L.principal}: `, { bold: true }), run(sc.principal || ''), run(`        ${L.signature}: `, { bold: true }), run('_'.repeat(20))], { before: 40, after: 6 }));
+    if (C.vision) out.push(para(C.vision, { align: CENTER, size: 8, italics: true, color: GREY, after: 8 }));
+    out.push(para(C.ministry, { align: CENTER, size: 12, bold: true, color: NAVY, after: 2 }));
+    out.push(para(`${C.school} – ${C.section(sg.stage)}`, { align: CENTER, size: 11, bold: true, color: NAVY, after: 2 }));
+    out.push(para(C.department[paper.track], { align: CENTER, size: 11, bold: true, color: NAVY, after: 8 }));
+    out.push(table([row([cell([para(C.sheet, { align: CENTER, size: 11, bold: true, color: 'FFFFFF', after: 0 })], { fill: NAVY, w: 100 })])]));
+    out.push(para('', { after: 6 }));
+    out.push(table([
+      row([lab(C.subject, SAND), val(paper.subject, 75, 3)], 7),
+      row([lab(C.grade, SAND), val(paper.grade), lab(C.year, SAND), val(paper.year)], 7),
+      row([lab(C.examination, SAND), val(C.examName(paper.kind as 'midterm' | 'final', paper.term), 75, 3)], 7),
+      row([lab(C.pages, SAND), val(paper.pages), lab(C.duration, SAND), val(paper.duration ? `${paper.duration} ${L.minutes}` : `………… ${L.minutes}`)], 7),
+      row([lab(C.date, SAND), val(paper.date ? formatDate(paper.date) : '…… / …… / 20……'), lab(C.totalMarks, SAND), val(total ? String(total) : '')], 7),
+    ]));
+    out.push(para(C.pagesNote, { size: 7.5, italics: true, color: GREY, before: 2, after: 8 }));
+    out.push(table([
+      row([lab(C.firstName, BLUE), val(''), lab(C.lastName, BLUE), val('')], 9),
+      row([lab(C.studentNumber, BLUE), val(''), lab(C.signature, BLUE), val('')], 9),
+    ]));
+    out.push(para(C.instructionsTitle, { size: 11, bold: true, color: NAVY, before: 10, after: 3 }));
+    C.instructions.forEach((x, i) => out.push(para(`${i + 1}.  ${x}`, { size: 9.5, bold: true, indent: 4, after: 2 })));
+    out.push(para(C.examiner, { size: 10, bold: true, italics: true, before: 8, after: 3 }));
+    const head = row([cell([para(C.question, { bold: true, size: 9, color: 'FFFFFF', after: 0 })], { fill: NAVY, w: 46 }), cell([para(C.totalMark, { bold: true, size: 9, color: 'FFFFFF', align: CENTER, after: 0 })], { fill: NAVY, w: 27 }), cell([para(C.studentMark, { bold: true, size: 9, color: 'FFFFFF', align: CENTER, after: 0 })], { fill: NAVY, w: 27 })]);
+    const rows = groups.map((g) => row([cell([para(C.questionNo(g.n), { bold: true, size: 9, color: NAVY, after: 0 })], { w: 46 }), cell([para(String(g.marks), { size: 9, align: CENTER, after: 0 })], { w: 27 }), cell([para('', { after: 0 })], { w: 27 })], 6.5));
+    rows.push(row([cell([para(C.bonus, { bold: true, size: 9, color: NAVY, after: 0 })], { w: 46 }), cell([para('', { after: 0 })], { w: 27 }), cell([para('', { after: 0 })], { w: 27 })], 6.5));
+    rows.push(row([cell([para(C.total, { bold: true, size: 9, color: NAVY, after: 0 })], { fill: GOLD, w: 46 }), cell([para(String(total), { bold: true, size: 9, color: NAVY, align: CENTER, after: 0 })], { fill: GOLD, w: 27 }), cell([para('', { after: 0 })], { fill: GOLD, w: 27 })], 6.5));
+    out.push(table([head, ...rows]));
+    out.push(para('', { after: 8 }));
+    const sign = (t: string) => cell([para(t, { bold: true, size: 8.5, color: NAVY, align: CENTER, after: 0 })], { w: 25 });
+    out.push(table([row([sign(`${C.correctedBy} …………`), sign(`${C.revisedBy} …………`), sign(`${C.supervisor} ${sg.hod}`), sign(`${C.principal} ${sg.principal || '…………'}`)], 14)]));
     return out;
   };
 
-  /* ---------- questions ---------- */
-  /** A blank answer line: an empty paragraph with a bottom border (an underscore run would wrap and leave stray marks). */
-  const ruleLine = (i: number) => [new Paragraph({ bidirectional: rtl, spacing: { before: 120, after: 60, line: 300, lineRule: LineRuleType.AUTO }, indent: { start: 18 * 20 }, border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: '9AA7B0', space: 1 + (i % 2) } }, children: [run(' ')] }),
-    // a borderless spacer between ruled lines: Word and LibreOffice merge the borders of adjacent identical paragraphs into a single line otherwise
+  /* ---- quiz sheet pieces ---- */
+  const face = rtl ? 'Arial' : 'Times New Roman';
+  const noBorder = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+  const cellNB = (t: string, align: (typeof AlignmentType)[keyof typeof AlignmentType], w: number) => new TableCell({ width: { size: w, type: WidthType.PERCENTAGE }, borders: { top: noBorder, left: noBorder, right: noBorder, bottom: { style: BorderStyle.SINGLE, size: 10, color: '111111' } }, margins: { bottom: 40 }, children: [para(t, { bold: true, size: 17, align, after: 0, face })] });
+  const quizHead = (): (Paragraph | Table)[] => {
+    const no = paper.quizNo.trim();
+    const center = paper.kind === 'quiz' ? (no ? `${L.quizNo} ${no}` : L.kind.quiz) : paper.kind === 'worksheet' ? (no ? `${L.worksheetNo} ${no}` : L.kind.worksheet) : (no ? `${L.reviewNo} ${no}` : L.kind.review);
+    const out: (Paragraph | Table)[] = [new Table({ rows: [new TableRow({ children: [cellNB(termShort(paper.lang, paper.term), START, 28), cellNB(center, CENTER, 44), cellNB(paper.grade, END, 28)] })], width: { size: 100, type: WidthType.PERCENTAGE }, layout: TableLayoutType.FIXED, visuallyRightToLeft: rtl })];
+    out.push(new Paragraph({ bidirectional: rtl, spacing: { before: 280, after: 120 }, tabStops: [{ type: TabStopType.RIGHT, position: mm(154), leader: LeaderType.DOT }], children: [run(`${L.studentName}: `, { bold: true, size: 12.5, face }), new TextRun({ children: [new Tab()] })] }));
+    const small = [paper.subject && `${L.subject}: ${paper.subject}`, paper.title && `${L.topic}: ${paper.title}`, paper.date && `${L.date}: ${formatDate(paper.date)}`, paper.version && `${L.version} ${paper.version}`].filter(Boolean) as string[];
+    if (small.length) out.push(para(small.join('      '), { size: 10.5, color: '444444', after: 6, face }));
+    return out;
+  };
+  const examStrip = (): Paragraph[] => [para(`${C.examName(paper.kind as 'midterm' | 'final', paper.term)}      ${paper.subject}      ${paper.grade}`, { bold: true, size: 12, after: 8, face })];
+
+  const ruleLine = (i: number) => [new Paragraph({ bidirectional: rtl, spacing: { before: 120, after: 60, line: 300, lineRule: LineRuleType.AUTO }, indent: { start: mm(14) }, border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: '9AA7B0', space: 1 + (i % 2) } }, children: [run(' ')] }),
     new Paragraph({ spacing: { before: 0, after: 0, line: 40, lineRule: LineRuleType.EXACT }, children: [new TextRun({ text: '', size: 2 })] })];
-  const questionBlock = (q: Question, n: number): Paragraph[] => {
-    const marks = q.marks > 0 ? ` (${q.marks} ${q.marks === 1 ? L.mark : L.marks})` : '';
-    const out: Paragraph[] = [p([run(`${n}. `, { bold: true }), run(q.text || '—'), run(marks, { italics: true, color: '5B6B76', size: 10 })], { before: 8, after: 4, keepNext: true })];
-    if (q.type === 'mcq') q.options.forEach((o, i) => out.push(p(`☐  ${OPTION_LETTERS[paper.lang][i]}) ${o}`, { indent: 18, after: 2, keepNext: i < q.options.length - 1 })));
-    if (q.type === 'tf') out.push(p(`☐  ${L.tf[0]}        ☐  ${L.tf[1]}`, { indent: 18, after: 4 }));
-    if (q.type === 'short' || q.type === 'fill' || q.type === 'essay') for (let i = 0; i < (q.type === 'fill' ? 1 : q.lines || 2); i++) out.push(...ruleLine(i));
-    return out;
-  };
-  const questionsSection = (): Paragraph[] => {
-    const out: Paragraph[] = [];
-    if (!hasCoverPage(paper.kind)) {
-      out.push(...logoPara(70));
-      if (sc.name) out.push(p([sc.name, paper.year, paper.term].filter(Boolean).join(' · '), { bold: true, color: accent, after: 2 }));
-      out.push(p(`${paper.title || paper.subject || L.kind[paper.kind]}${paper.version ? ` · ${L.version} ${paper.version}` : ''}`, { size: 18, bold: true, after: 4 }));
-      out.push(p([L.kind[paper.kind], paper.subject, paper.grade, paper.section, paper.date, paper.duration ? `${paper.duration} ${L.minutes}` : '', paper.showScoreBox ? `${L.score}: ___ / ${totalMarks(paper)}` : ''].filter(Boolean).join('   |   '), { size: 10, color: '5B6B76', after: 8 }));
-      if (paper.showNameLine) out.push(p([run(`${L.name}: `, { bold: true }), run('_'.repeat(34)), run(`   ${L.number}: `, { bold: true }), run('_'.repeat(8))], { after: 10 }));
-    }
-    qs.forEach((q, i) => out.push(...questionBlock(q, i + 1)));
-    return out;
-  };
 
-  /* ---------- answer key ---------- */
-  const keySection = (): (Paragraph | Table)[] => {
-    const letters = OPTION_LETTERS[paper.lang];
-    const ans = (q: Question) => (q.type === 'mcq' ? (q.correct === null ? '' : `${letters[q.correct]}) ${q.options[q.correct] ?? ''}`) : q.type === 'tf' ? (q.tf ? L.tf[0] : L.tf[1]) : q.answer);
-    const head = new TableRow({ tableHeader: true, children: ['#', L.model, L.marks].map((h, i) => cell([p(h, { bold: true, color: 'FFFFFF', after: 2 })], { fill: accent, w: i === 1 ? 70 : 15 })) });
-    const rows = qs.map((q, i) => new TableRow({ cantSplit: true, children: [cell([p(String(i + 1), { after: 2 })], { w: 15 }), cell([p(ans(q) || '—', { after: 2 })], { w: 70 }), cell([p(String(q.marks), { after: 2 })], { w: 15 })] }));
-    rows.push(new TableRow({ children: [cell([p(L.totalMarks, { bold: true, after: 2 })], { fill: 'F3F6F8', w: 85 }), cell([p(String(totalMarks(paper)), { bold: true, after: 2 })], { fill: 'F3F6F8', w: 15 })] }));
-    return [p(`${L.answerKey} — ${paper.title || L.kind[paper.kind]}${paper.version ? ` (${L.version} ${paper.version})` : ''}`, { size: 16, bold: true, color: accent, after: 10 }), table([head, ...rows])];
-  };
-
-  const children: (Paragraph | Table)[] = [];
-  const wantCover = (part === 'all' || part === 'student') && hasCoverPage(paper.kind);
-  const wantQs = (part === 'all' || part === 'student') && qs.length > 0;
-  const wantKey = (part === 'all' || part === 'key') && qs.length > 0;
-  if (wantCover) children.push(...cover());
-  if (wantQs) { if (children.length) children.push(new Paragraph({ children: [new PageBreak()] })); children.push(...questionsSection()); }
-  if (wantKey) { if (children.length) children.push(new Paragraph({ children: [new PageBreak()] })); children.push(...keySection()); }
-
-  const doc = new Document({
-    creator: sc.teacher || 'LessonPilot', title: paper.title || L.kind[paper.kind],
-    styles: { default: { document: { run: { font: FONT, size: 22 } } } },
-    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1000, bottom: 1000, left: 1100, right: 1100 } } }, children }],
+  const groupHead = (g: Group): Paragraph => new Paragraph({
+    bidirectional: rtl, keepNext: true, spacing: { before: 200, after: 100 }, tabStops: [{ type: TabStopType.RIGHT, position: mm(154) }],
+    children: [run(`${L.q}${g.n}/ ${L.groupTitle[g.type]}`, { bold: true, size: 14.5, face }), new TextRun({ children: [new Tab()] }), run(`______ / ${g.marks}`, { bold: true, size: 14, face })],
   });
+  const item = (q: Question, n: number, g: Group): Paragraph[] => {
+    const marks = g.mixedMarks && q.marks > 0 ? `  (${q.marks})` : '';
+    const out: Paragraph[] = [new Paragraph({ bidirectional: rtl, keepNext: q.type === 'mcq', spacing: { before: 80, after: 40 }, indent: { start: mm(7), hanging: mm(7) }, tabStops: [{ type: TabStopType.LEFT, position: mm(7) }],
+      children: [run(`${n}.`, { size: 11.5, face }), new TextRun({ children: [new Tab()] }), ...(q.type === 'tf' ? [run('(          )  ', { size: 11.5, face })] : []), run(q.text || '—', { size: 11.5, face }), run(marks, { size: 10, color: GREY, face })] })];
+    if (q.type === 'mcq') q.options.forEach((o, i) => out.push(new Paragraph({ bidirectional: rtl, keepNext: i < q.options.length - 1, spacing: { before: 0, after: 20 }, indent: { start: mm(14), hanging: mm(7) }, tabStops: [{ type: TabStopType.LEFT, position: mm(14) }], children: [run(`${L.letters[i]}.`, { size: 11.5, face }), new TextRun({ children: [new Tab()] }), run(o, { size: 11.5, face })] })));
+    const lines = q.type === 'short' ? q.lines || 2 : q.type === 'essay' ? q.lines || 6 : q.type === 'fill' && !hasInlineBlank(q.text) ? 1 : 0;
+    for (let i = 0; i < lines; i++) out.push(...ruleLine(i));
+    return out;
+  };
+  const questionChildren = (): (Paragraph | Table)[] => {
+    const out: (Paragraph | Table)[] = hasCoverPage(paper.kind) ? examStrip() : quizHead();
+    groups.forEach((g) => { out.push(groupHead(g)); g.items.forEach((q, i) => out.push(...item(q, i + 1, g))); });
+    return out;
+  };
+  const keyChildren = (): (Paragraph | Table)[] => {
+    const ans = (q: Question) => (q.type === 'mcq' ? (q.correct === null ? '' : `${L.letters[q.correct]}. ${q.options[q.correct] ?? ''}`) : q.type === 'tf' ? (q.tf ? L.tf[0] : L.tf[1]) : q.answer);
+    const th = (t: string, w: number) => cell([para(t, { bold: true, size: 9, color: 'FFFFFF', after: 0 })], { fill: NAVY, w });
+    const head = row([th('#', 18), th(L.model, 68), th(L.marks, 14)]);
+    const rows: TableRow[] = [];
+    groups.forEach((g) => g.items.forEach((q, i) => rows.push(row([val(L.keyOrdinal(g.n, i + 1), 18), val(ans(q) || '—', 68), val(String(q.marks), 14)]))));
+    rows.push(row([cell([para(L.total, { bold: true, size: 9, after: 0 })], { fill: BLUE, w: 86, span: 2 }), cell([para(String(total), { bold: true, size: 9, after: 0 })], { fill: BLUE, w: 14 })]));
+    return [para(`${L.answerKey} — ${paper.title || paper.subject || L.kind[paper.kind]}${paper.version ? ` (${L.version} ${paper.version})` : ''}`, { size: 14, bold: true, color: NAVY, after: 8, face }), table([head, ...rows])];
+  };
+
+  /* ---- footer of the quiz sheet: vice principal and principal, as on the school's sample ---- */
+  const footerLine = (t: string) => new Paragraph({ spacing: { before: 0, after: 0 }, indent: { left: mm(30) }, children: [new TextRun({ text: t, font: font('Arial'), rightToLeft: true, size: 21, sizeComplexScript: 21 })] });
+  const quizFooter = new Footer({ children: [
+    ...(sg.viceAr ? [footerLine(`${LABELS.ar.vice}: ${sg.viceAr}`)] : []),
+    footerLine(`${LABELS.ar.principal}: ${sg.principalAr || '……………'}`),
+  ] });
+
+  const A4 = { width: 11906, height: 16838 };
+  const sections = [];
+  const wantStudent = part === 'all' || part === 'student';
+  const wantKey = part === 'all' || part === 'key';
+  if (wantStudent && hasCoverPage(paper.kind)) {
+    sections.push({ properties: { page: { size: A4, margin: { top: mm(29), bottom: mm(24), left: mm(19), right: mm(19), header: 0, footer: 0 } } }, headers: { default: background(bg.exam) }, children: coverChildren() });
+  }
+  const bodyPage = { size: A4, margin: { top: mm(44), bottom: mm(48), left: mm(28), right: mm(28), header: 0, footer: mm(12) } };
+  if (wantStudent && groups.length) sections.push({ properties: { page: bodyPage }, headers: { default: background(bg.quiz) }, footers: { default: quizFooter }, children: questionChildren() });
+  if (wantKey && groups.length) sections.push({ properties: { page: bodyPage }, headers: { default: background(bg.quiz) }, footers: { default: quizFooter }, children: keyChildren() });
+  if (!sections.length) sections.push({ properties: { page: bodyPage }, children: [para('—')] });
+
+  const doc = new Document({ creator: 'LessonPilot', title: paper.title || paper.subject || L.kind[paper.kind], styles: { default: { document: { run: { font: font('Calibri'), size: 22 } } } }, sections });
   return Packer.toBlob(doc);
 }

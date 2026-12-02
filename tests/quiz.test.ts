@@ -100,9 +100,9 @@ describe('papers', () => {
 });
 
 describe('paper kinds and migration', () => {
-  it('exams and review sheets get a cover page; quizzes and worksheets a compact header', () => {
-    expect(['midterm', 'final', 'review'].every((k) => hasCoverPage(k as never))).toBe(true);
-    expect(['quiz', 'worksheet'].some((k) => hasCoverPage(k as never))).toBe(false);
+  it('only midterm and final exams get the examination cover; quizzes, worksheets and review sheets use the quiz sheet', () => {
+    expect(['midterm', 'final'].every((k) => hasCoverPage(k as never))).toBe(true);
+    expect(['quiz', 'worksheet', 'review'].some((k) => hasCoverPage(k as never))).toBe(false);
   });
   it('papers saved by the first version are upgraded (kinds renamed, new fields added, old cover fields dropped)', () => {
     const old = { id: 'x', title: 'Old', kind: 'exam', lang: 'en', subject: 'Science', showCover: true, coverStyle: 'modern', useSchool: false, questions: [{ ...newQuestion('tf'), text: 'q' }], updatedAt: 1 };

@@ -6,7 +6,7 @@ import { usePapers } from '../lib/papers';
 import { readJson, uid } from '../lib/storage';
 import { defaultYear } from '../lib/options';
 
-export type Defaults = Partial<Pick<Paper, 'track' | 'year' | 'term' | 'department' | 'principal' | 'teacher'>>;
+export type Defaults = Partial<Pick<Paper, 'track' | 'lang' | 'year' | 'term'>>;
 export const DEFAULTS_KEY = 'lp.defaults';
 
 const KIND_ICON: Record<PaperKind, string> = { quiz: '✎', midterm: '◐', final: '●', review: '↻', worksheet: '▤' };
@@ -20,8 +20,9 @@ export function Start({ group }: { group: 'exam' | 'worksheet' }) {
 
   const create = (kind: PaperKind) => {
     const d = readJson<Defaults>(DEFAULTS_KEY, {});
-    const track = d.track ?? (lang === 'en' ? 'international' : 'general');
-    const p = { ...newPaper(kind, track === 'international' ? 'en' : 'ar'), year: defaultYear(), ...d, track };
+    const track = d.track ?? 'general';
+    const paperLang = d.lang ?? (track === 'international' ? 'en' : lang);
+    const p = { ...newPaper(kind, paperLang), year: defaultYear(), ...d, track, lang: paperLang };
     setPapers((prev) => [p, ...prev]);
     nav(`/make/${p.id}`);
   };
