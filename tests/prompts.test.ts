@@ -30,6 +30,18 @@ describe('prompt templates', () => {
       expect(r.warnings, L).toEqual([]);
     }
   });
+  it('game prompt adapts to the chosen format and always asks for accurate content', () => {
+    const t = TEMPLATES.find((x) => x.id === 'game')!;
+    const base = { ...defaultValues(t), subject: 'Science', grade: 'Grade 5', topic: 'Plants', minutes: '10' };
+    const web = t.build({ ...base, format: 'web', style: 'escape' }, 'en');
+    expect(web).toContain('ONE self-contained HTML file');
+    expect(web).toContain('Escape room');
+    expect(web).toContain('do not invent facts');
+    const mv = t.build({ ...base, format: 'movement' }, 'en');
+    expect(mv).toContain('no-tech movement activity');
+    expect(mv).not.toContain('HTML file');
+    expect(t.build({ ...base, format: 'web' }, 'ar')).toContain('ملف HTML واحد');
+  });
   it('lesson prompt carries the school methodology and the exact duration', () => {
     const t = TEMPLATES[0];
     const out = t.build({ ...defaultValues(t), subject: 'Math', grade: '5', topic: 'Fractions', minutes: '50', method: 'fiveE' }, 'en');

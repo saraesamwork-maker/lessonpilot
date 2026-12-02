@@ -4,10 +4,11 @@ A free, private toolbox for teachers. It runs entirely in the browser: no server
 
 | Tool | What it does |
 |---|---|
-| **Quiz maker** | Multiple choice, true/false, short answer, fill-in and essay. Edit, reorder, shuffle into versions A–D (the answer key follows), print or export to Word, with a separate answer key. |
-| **Covers** | Four cover styles for exams, reviews, worksheets and homework with school logo, name lines, score box and instructions. |
-| **Prompt writer** | Short forms that produce complete prompts for ChatGPT / Gemini / Claude (lesson plan with the 5E and I-do/We-do/You-do rules, quiz questions, differentiation, feedback, parent message, rubric). The quiz prompt asks the AI for the exact format the Quiz maker can import. |
-| **Results analysis** | Paste or upload class scores (Excel / CSV). Class statistics, score distribution, per-question facility and discrimination, reliability, support / on-track / challenge groups, suggested reteaching groups, printable report and CSV. |
+| **Exam** | Pick quiz, midterm, final or review. Fill the details once (program general/international, year, term, department, grade, subject, teacher, principal). Paste or upload all the questions in one box (or write them one by one), then download a PDF or Word file with a school cover, an answer key and optional versions A–D. |
+| **Worksheet** | The same flow with a compact header instead of a cover page. |
+| **Class game** | Choose format (screen game as one HTML file, printable, or no-tech movement activity), style, subject, grade and topic. You get a complete prompt to paste into Gemini or ChatGPT. |
+| **Data analysis** | Upload or paste class scores (Excel / CSV). Charts, class statistics, per-question difficulty and discrimination, groups (support / on track / challenge), suggested reteaching groups, printable report and CSV. |
+| More | Prompts for lesson plans, quiz questions, differentiation, feedback, parent messages and rubrics. School name, logo, principal and teacher defaults. |
 
 Arabic (RTL) and English. Everything is stored in the browser (`localStorage`); student results are analysed in memory and are never stored or uploaded.
 
@@ -33,7 +34,8 @@ No environment variables or secrets are needed. Do not add API keys to this proj
 
 ## How the pieces work
 
-- `src/lib/quiz.ts`: question model, validation, seeded A–D shuffling that remaps the answer key, and the text importer (`parseQuestions`).
+- `src/lib/quiz.ts`: question model, validation, seeded A–D shuffling that remaps the answer key, the text importer (`parseQuestions`) and `normalizePaper` (upgrades papers saved by older versions).
+- `src/components/Paper.tsx`: the exam cover (`.cover`, the placeholder for the school's own cover artwork) and the compact quiz/worksheet header.
 - `src/lib/docx.ts`: Word export (RTL-aware); `src/components/Paper.tsx`: the printable paper (browser Print → Save as PDF).
 - `src/lib/analysis.ts`: pure statistics: item facility, upper/lower-27% discrimination (needs 10+ students), Cronbach's alpha, levels and reteach groups.
 - `src/lib/prompts.ts`: prompt templates; the lesson template carries the school's 5E / gradual-release / Bloom guidance from the "GRR · 5E · Bloom's · eleot Resource Pack" by Peryhan Mohamed (Future Vision Private Schools). It guides wording only and is not an official standard.

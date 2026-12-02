@@ -18,10 +18,11 @@ export interface Question {
   lines: number; // blank answer lines printed for short / essay
 }
 
-export type PaperKind = 'quiz' | 'exam' | 'review' | 'worksheet' | 'homework';
-export const PAPER_KINDS: PaperKind[] = ['quiz', 'exam', 'review', 'worksheet', 'homework'];
-export type CoverStyle = 'classic' | 'modern' | 'minimal' | 'formal';
-export const COVER_STYLES: CoverStyle[] = ['classic', 'modern', 'minimal', 'formal'];
+export type PaperKind = 'quiz' | 'midterm' | 'final' | 'review' | 'worksheet';
+export const PAPER_KINDS: PaperKind[] = ['quiz', 'midterm', 'final', 'review', 'worksheet'];
+/** Exams and review sheets get a full cover page; quizzes and worksheets get a compact header on the first page. */
+export const hasCoverPage = (k: PaperKind) => k === 'midterm' || k === 'final' || k === 'review';
+export type Track = 'general' | 'international';
 
 export interface Paper {
   id: string;
@@ -34,12 +35,13 @@ export interface Paper {
   date: string;
   duration: string;
   term: string;
+  year: string;
+  department: string;
+  principal: string;
+  track: Track; // general = Arabic paper, international = English paper
   instructions: string[];
-  showCover: boolean;
-  coverStyle: CoverStyle;
   showNameLine: boolean;
   showScoreBox: boolean;
-  useSchool: boolean;
   version: '' | 'A' | 'B' | 'C' | 'D';
   lang: 'ar' | 'en';
   questions: Question[];
@@ -52,10 +54,22 @@ export const newQuestion = (type: QType = 'mcq'): Question => ({
 });
 
 export const newPaper = (kind: PaperKind = 'quiz', lang: 'ar' | 'en' = 'ar'): Paper => ({
-  id: uid(), title: '', kind, subject: '', grade: '', section: '', teacher: '', date: '', duration: '', term: '',
-  instructions: [], showCover: kind === 'exam' || kind === 'review', coverStyle: 'classic', showNameLine: true,
-  showScoreBox: kind !== 'worksheet', useSchool: true, version: '', lang, questions: [newQuestion('mcq')], updatedAt: Date.now(),
+  id: uid(), title: '', kind, subject: '', grade: '', section: '', teacher: '', date: '', duration: '', term: '', year: '', department: '', principal: '',
+  track: lang === 'en' ? 'international' : 'general', instructions: [], showNameLine: true,
+  showScoreBox: kind !== 'worksheet', version: '', lang, questions: [], updatedAt: Date.now(),
 });
+
+/** Brings papers saved by an older version up to date (kinds were renamed, fields added). */
+export function normalizePaper(raw: unknown): Paper {
+  const r = (raw ?? {}) as Record<string, unknown> & Partial<Paper>;
+  const kindMap: Record<string, PaperKind> = { exam: 'final', homework: 'worksheet' };
+  const kind = (kindMap[String(r.kind)] ?? r.kind ?? 'quiz') as PaperKind;
+  const lang = r.lang === 'en' ? 'en' : 'ar';
+  const base = newPaper(PAPER_KINDS.includes(kind) ? kind : 'quiz', lang);
+  const { showCover: _a, coverStyle: _b, useSchool: _c, ...rest } = r as Record<string, unknown>;
+  void _a; void _b; void _c;
+  return { ...base, ...(rest as Partial<Paper>), kind: base.kind, lang, track: lang === 'en' ? 'international' : 'general', questions: Array.isArray(r.questions) ? (r.questions as Question[]) : [] };
+}
 
 export const totalMarks = (p: Pick<Paper, 'questions'>) => p.questions.reduce((s, q) => s + (Number.isFinite(q.marks) ? q.marks : 0), 0);
 

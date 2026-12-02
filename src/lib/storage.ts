@@ -18,8 +18,8 @@ export function writeJson(key: string, value: unknown): boolean {
   }
 }
 
-export function useStored<T>(key: string, initial: T): [T, (v: T | ((p: T) => T)) => void] {
-  const [value, setValue] = useState<T>(() => readJson(key, initial));
+export function useStored<T>(key: string, initial: T, migrate?: (v: T) => T): [T, (v: T | ((p: T) => T)) => void] {
+  const [value, setValue] = useState<T>(() => { const v = readJson(key, initial); return migrate ? migrate(v) : v; });
   useEffect(() => { writeJson(key, value); }, [key, value]);
   const set = useCallback((v: T | ((p: T) => T)) => setValue(v), []);
   return [value, set];

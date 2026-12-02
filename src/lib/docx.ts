@@ -2,10 +2,10 @@ import {
   AlignmentType, BorderStyle, Document, ImageRun, LineRuleType, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType, PageBreak, type ParagraphChild,
 } from 'docx';
 import { LABELS, OPTION_LETTERS } from './labels';
-import { applyVersion, totalMarks, type Paper, type Question } from './quiz';
+import { applyVersion, hasCoverPage, totalMarks, type Paper, type Question } from './quiz';
 import type { School } from './school';
 
-export type Part = 'all' | 'student' | 'key' | 'cover';
+export type Part = 'all' | 'student' | 'key';
 const FONT = 'Arial';
 const hex = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c.slice(1).toUpperCase() : '0B3048');
 
@@ -25,8 +25,8 @@ export async function buildPaperDocx(paper: Paper, school: School, part: Part, l
   const L = LABELS[paper.lang];
   const rtl = paper.lang === 'ar';
   const accent = hex(school.accent);
-  const sc = { name: paper.useSchool ? school.name : '', teacher: paper.teacher || (paper.useSchool ? school.teacher : '') };
-  const useLogo = paper.useSchool ? logo : null;
+  const sc = { name: school.name, teacher: paper.teacher || school.teacher, principal: paper.principal || school.principal };
+  const useLogo = logo;
   const start = AlignmentType.START, end = AlignmentType.END;
 
   const run = (text: string, o: { bold?: boolean; size?: number; color?: string; italics?: boolean } = {}) =>
@@ -44,7 +44,7 @@ export async function buildPaperDocx(paper: Paper, school: School, part: Part, l
     new TableCell({ children, width: o.w ? { size: o.w, type: WidthType.PERCENTAGE } : undefined, shading: o.fill ? { type: ShadingType.CLEAR, fill: o.fill, color: 'auto' } : undefined, margins: { top: 80, bottom: 80, left: 120, right: 120 }, borders: { top: border, bottom: border, left: border, right: border } });
   const table = (rows: TableRow[]) => new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE }, visuallyRightToLeft: rtl });
 
-  const metaPairs = ([[L.subject, paper.subject], [L.grade, paper.grade], [L.section, paper.section], [L.term, paper.term], [L.date, paper.date], [L.duration, paper.duration ? `${paper.duration} ${L.minutes}` : ''], [L.totalMarks, String(totalMarks(paper) || '')], [L.teacher, sc.teacher]] as [string, string][]).filter(([, v]) => v);
+  const metaPairs = ([[L.year, paper.year], [L.term, paper.term], [L.department, paper.department], [L.grade, paper.grade], [L.subject, paper.subject], [L.section, paper.section], [L.date, paper.date], [L.duration, paper.duration ? `${paper.duration} ${L.minutes}` : ''], [L.totalMarks, String(totalMarks(paper) || '')], [L.teacher, sc.teacher]] as [string, string][]).filter(([, v]) => v);
 
   const logoPara = (w = 90) => useLogo ? [new Paragraph({ alignment: rtl ? end : start, bidirectional: rtl, spacing: { after: 120 }, children: [new ImageRun({ type: 'png', data: useLogo.data, transformation: { width: w, height: Math.round((w * useLogo.h) / useLogo.w) } })] })] : [];
 
@@ -53,13 +53,12 @@ export async function buildPaperDocx(paper: Paper, school: School, part: Part, l
   /* ---------- cover ---------- */
   const cover = (): (Paragraph | Table)[] => {
     const out: (Paragraph | Table)[] = [];
-    const bandFill = paper.coverStyle === 'modern' ? accent : paper.coverStyle === 'minimal' ? 'FFFFFF' : 'F3F6F8';
-    const bandText = paper.coverStyle === 'modern' ? 'FFFFFF' : accent;
+    const bandFill = accent, bandText = 'FFFFFF';
     out.push(...logoPara());
-    if (sc.name) out.push(p(sc.name, { size: 16, bold: true, color: accent, after: 18 }));
+    if (sc.name) out.push(p([sc.name, paper.year, paper.term].filter(Boolean).join(' · '), { size: 16, bold: true, color: accent, after: 18 }));
     out.push(table([new TableRow({ children: [cell([
       p(`${L.kind[paper.kind]}${paper.version ? ` · ${L.version} ${paper.version}` : ''}`, { size: 12, bold: true, color: bandText, align: AlignmentType.CENTER, before: 10, after: 4 }),
-      p(paper.title || L.kind[paper.kind], { size: 26, bold: true, color: bandText, align: AlignmentType.CENTER, after: 10 })], { fill: bandFill })] })]));
+      p(paper.title || paper.subject || L.kind[paper.kind], { size: 26, bold: true, color: bandText, align: AlignmentType.CENTER, after: 10 })], { fill: bandFill })] })]));
     out.push(p('', { after: 14 }));
     if (metaPairs.length) {
       out.push(table(Array.from({ length: Math.ceil(metaPairs.length / 2) }, (_, r) => new TableRow({ children: [0, 1].flatMap((c) => {
@@ -72,8 +71,10 @@ export async function buildPaperDocx(paper: Paper, school: School, part: Part, l
       out.push(p([run(`${L.name}: `, { bold: true }), run('_'.repeat(34)), run(`    ${L.number}: `, { bold: true }), run('_'.repeat(8))], { after: 14 }));
     }
     if (paper.showScoreBox) out.push(p([run(`${L.score}:  `, { bold: true, size: 14 }), run(`______ / ${totalMarks(paper) || ''}`, { size: 14 })], { after: 14 }));
-    const instr = paper.instructions.length ? paper.instructions : paper.kind === 'exam' || paper.kind === 'quiz' ? L.defaultInstructions : [];
+    const given = paper.instructions.filter((x) => x.trim());
+    const instr = given.length ? given : paper.kind === 'review' ? [] : L.defaultInstructions;
     if (instr.length) { out.push(p(L.instructions, { bold: true, size: 13, color: accent, before: 8, after: 4 })); instr.forEach((x, i) => out.push(p(`${i + 1}. ${x}`, { indent: 10, after: 3 }))); }
+    if (sc.principal || paper.kind === 'midterm' || paper.kind === 'final') out.push(p([run(`${L.principal}: `, { bold: true }), run(sc.principal || ''), run(`        ${L.signature}: `, { bold: true }), run('_'.repeat(20))], { before: 40, after: 6 }));
     return out;
   };
 
@@ -92,11 +93,11 @@ export async function buildPaperDocx(paper: Paper, school: School, part: Part, l
   };
   const questionsSection = (): Paragraph[] => {
     const out: Paragraph[] = [];
-    if (!paper.showCover) {
+    if (!hasCoverPage(paper.kind)) {
       out.push(...logoPara(70));
-      if (sc.name) out.push(p(sc.name, { bold: true, color: accent, after: 2 }));
-      out.push(p(`${paper.title || L.kind[paper.kind]}${paper.version ? ` · ${L.version} ${paper.version}` : ''}`, { size: 18, bold: true, after: 4 }));
-      out.push(p([paper.subject, paper.grade, paper.section, paper.date, paper.duration ? `${paper.duration} ${L.minutes}` : '', paper.showScoreBox ? `${L.score}: ___ / ${totalMarks(paper)}` : ''].filter(Boolean).join('   |   '), { size: 10, color: '5B6B76', after: 8 }));
+      if (sc.name) out.push(p([sc.name, paper.year, paper.term].filter(Boolean).join(' · '), { bold: true, color: accent, after: 2 }));
+      out.push(p(`${paper.title || paper.subject || L.kind[paper.kind]}${paper.version ? ` · ${L.version} ${paper.version}` : ''}`, { size: 18, bold: true, after: 4 }));
+      out.push(p([L.kind[paper.kind], paper.subject, paper.grade, paper.section, paper.date, paper.duration ? `${paper.duration} ${L.minutes}` : '', paper.showScoreBox ? `${L.score}: ___ / ${totalMarks(paper)}` : ''].filter(Boolean).join('   |   '), { size: 10, color: '5B6B76', after: 8 }));
       if (paper.showNameLine) out.push(p([run(`${L.name}: `, { bold: true }), run('_'.repeat(34)), run(`   ${L.number}: `, { bold: true }), run('_'.repeat(8))], { after: 10 }));
     }
     qs.forEach((q, i) => out.push(...questionBlock(q, i + 1)));
@@ -114,7 +115,7 @@ export async function buildPaperDocx(paper: Paper, school: School, part: Part, l
   };
 
   const children: (Paragraph | Table)[] = [];
-  const wantCover = part === 'cover' || ((part === 'all' || part === 'student') && paper.showCover);
+  const wantCover = (part === 'all' || part === 'student') && hasCoverPage(paper.kind);
   const wantQs = (part === 'all' || part === 'student') && qs.length > 0;
   const wantKey = (part === 'all' || part === 'key') && qs.length > 0;
   if (wantCover) children.push(...cover());

@@ -1,8 +1,8 @@
 import { useStored } from './storage';
 
-export interface School { name: string; teacher: string; logo: string; accent: string }
-export const EMPTY_SCHOOL: School = { name: '', teacher: '', logo: '', accent: '#0B3048' };
-export const useSchool = () => useStored<School>('lp.school', EMPTY_SCHOOL);
+export interface School { name: string; teacher: string; logo: string; accent: string; principal: string }
+export const EMPTY_SCHOOL: School = { name: '', teacher: '', logo: '', accent: '#0B3048', principal: '' };
+export const useSchool = () => useStored<School>('lp.school', EMPTY_SCHOOL, (v) => ({ ...EMPTY_SCHOOL, ...v }));
 
 /** Downscale an uploaded logo so it stays small in localStorage and in exported files. Returns a PNG data URL. */
 export function fileToLogo(file: File, max = 360): Promise<string> {

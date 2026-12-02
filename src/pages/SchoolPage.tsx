@@ -44,6 +44,7 @@ export function SchoolPage() {
         <div className="card">
           <h2>{t('school.identity')}</h2>
           <Field label={t('school.name')} htmlFor="sn"><input id="sn" value={school.name} onChange={(e) => setSchool({ ...school, name: e.target.value })} dir="auto" /></Field>
+          <Field label={t('school.principal')} htmlFor="sp" hint={t('school.principalHint')}><input id="sp" value={school.principal} onChange={(e) => setSchool({ ...school, principal: e.target.value })} dir="auto" /></Field>
           <Field label={t('school.teacher')} htmlFor="st" hint={t('school.teacherHint')}><input id="st" value={school.teacher} onChange={(e) => setSchool({ ...school, teacher: e.target.value })} dir="auto" /></Field>
           <div className="field">
             <span className="field__label">{t('school.accent')}</span>

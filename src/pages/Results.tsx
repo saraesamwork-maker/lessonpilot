@@ -1,9 +1,16 @@
 import { useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { Field, Notice } from '../components/ui';
+import { ColumnChart } from '../components/ColumnChart';
 import { analyze, buildDataset, clampScores, parseTable, SAMPLE_CSV, type Analysis, type Dataset, type ItemFlag, type Level } from '../lib/analysis';
 import { saveText } from '../lib/download';
 
+/** Students per 10% band (0-9, 10-19 ... 90-100). */
+function histogram(a: Analysis) {
+  const bins = Array.from({ length: 10 }, (_, i) => ({ label: i === 9 ? '90+' : `${i * 10}`, value: 0, color: i < 5 ? '#d6603f' : i < 8 ? '#008F83' : '#0B3048' }));
+  for (const s of a.students) bins[Math.min(9, Math.floor(s.pct / 10))].value++;
+  return bins;
+}
 const pct = (x: number) => `${Math.round(x)}%`;
 const f1 = (x: number) => (Math.round(x * 10) / 10).toString();
 
@@ -108,13 +115,16 @@ export function Results() {
               .map(([k, v]) => <div key={k} className="stat"><span>{k}</span><b>{v}</b></div>)}
           </section>
 
-          <section className="card">
-            <h2>{t('results.dist')}</h2>
-            <div className="bars">
-              {a.bands.map((b) => (
-                <div key={b.label} className="bar"><span className="bar__l">{t(('results.band.' + b.label) as 'results.band.90')}</span>
-                  <span className="bar__t"><i style={{ width: `${a.n ? (b.count / a.n) * 100 : 0}%` }} /></span><b>{b.count}</b></div>
-              ))}
+          <section className="grid grid--2 charts">
+            <div className="card">
+              <h2>{t('results.dist')}</h2>
+              <ColumnChart title={t('results.dist')} data={histogram(a)} />
+              <p className="field__hint">{t('results.distHint')}</p>
+            </div>
+            <div className="card">
+              <h2>{t('results.itemChart')}</h2>
+              <ColumnChart title={t('results.itemChart')} unit="%" max={100} data={a.items.map((i) => ({ label: i.name, value: i.p * 100, color: i.flag === 'hard' || i.flag === 'negDisc' ? '#d6603f' : i.flag === 'easy' || i.flag === 'lowDisc' ? '#F4B942' : '#008F83' }))} />
+              <p className="field__hint">{t('results.itemChartHint')}</p>
             </div>
           </section>
 

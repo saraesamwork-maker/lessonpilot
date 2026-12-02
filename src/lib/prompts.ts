@@ -175,7 +175,60 @@ export const TEMPLATES: Template[] = [
   },
 ];
 
+
+const GAME_FORMATS: Record<string, { label: Bi; ask: Bi }> = {
+  web: { label: { ar: 'لعبة على الشاشة (ملف HTML واحد)', en: 'Screen game (one HTML file)' }, ask: {
+    ar: 'أنشئ لعبة تفاعلية كاملة في ملف HTML واحد مستقل (HTML وCSS وJavaScript فقط، بدون أي مكتبات خارجية ولا اتصال بالإنترنت)، تعمل على جهاز لوحي وحاسوب وعلى السبورة التفاعلية. ضع كل الأسئلة والمحتوى في مصفوفة واضحة في أعلى الملف بتعليق يشرح كيف تعدّلها المعلمة. أزرار كبيرة، نص واضح، نتيجة ظاهرة، شاشة بداية وشاشة نهاية، وبدون صوت افتراضيًا. لا تجمع أي بيانات ولا تطلب أسماء. ثم اشرح في ثلاثة أسطر كيف أحفظ الملف وأفتحه.',
+    en: 'Build a complete interactive game as ONE self-contained HTML file (HTML, CSS and JavaScript only, no external libraries, works offline) that runs on a tablet, a laptop and an interactive whiteboard. Put all questions and content in a clearly labelled array at the top of the file with a comment explaining how the teacher edits it. Large buttons, clear text, a visible score, a start screen and an end screen, and no sound by default. Collect no data and ask for no names. Then explain in three lines how to save and open the file.' } },
+  printable: { label: { ar: 'لعبة مطبوعة (بطاقات / لوحة)', en: 'Printable game (cards / board)' }, ask: {
+    ar: 'صمّم لعبة مطبوعة: اكتب محتوى كل بطاقة أو خانة جاهزًا للنسخ (جدول أو قائمة مرقّمة)، وقواعد اللعب في خطوات قصيرة، وما يلزم من أدوات بسيطة (نرد، قطع، أقلام)، وطريقة تحديد الفائز. اجعل الصفحات قابلة للطباعة بالأبيض والأسود.',
+    en: 'Design a printable game: write the content of every card or square ready to copy (a table or numbered list), the rules in short steps, the simple materials needed (dice, tokens, pens) and how a winner is decided. Make the pages printable in black and white.' } },
+  movement: { label: { ar: 'نشاط حركي في الصف (بدون تقنية)', en: 'Classroom movement activity (no tech)' }, ask: {
+    ar: 'صمّم نشاطًا حركيًا بدون تقنية: التجهيز قبل الحصة، وخطوات التنفيذ بالتوقيت، وكيف أقسّم الطالبات، وأسئلة أو مهام لكل جولة، وكيف أحافظ على الهدوء والأمان، وكيف أربط النهاية بسؤال تقويم سريع.',
+    en: 'Design a no-tech movement activity: preparation before the lesson, step-by-step instructions with timing, how to group the students, questions or tasks for each round, how to keep it calm and safe, and how to end with a quick assessment question.' } },
+};
+const GAME_STYLES: Record<string, Bi> = {
+  quizshow: { ar: 'مسابقة أسئلة (مثل برنامج المسابقات)', en: 'Quiz show' }, matching: { ar: 'مطابقة وذاكرة', en: 'Matching / memory' },
+  escape: { ar: 'غرفة هروب (ألغاز متتابعة)', en: 'Escape room (chained puzzles)' }, race: { ar: 'سباق بين فرق', en: 'Team race' },
+  bingo: { ar: 'بنجو', en: 'Bingo' }, story: { ar: 'قصة ومغامرة', en: 'Story adventure' }, puzzle: { ar: 'ألغاز كلمات', en: 'Word puzzles' }, board: { ar: 'لعبة لوحة', en: 'Board game' },
+};
+const opt = (m: Record<string, Bi>) => Object.entries(m).map(([value, label]) => ({ value, label }));
+
+export const GAME_TEMPLATE: Template = {
+  id: 'game',
+  title: { ar: 'لعبة تعليمية', en: 'Educational game' },
+  desc: { ar: 'اختاري نوع اللعبة والمحتوى، وخذي برومبتًا تلصقينه في Gemini أو ChatGPT ليصنع اللعبة.', en: 'Pick the game and the content, then paste the prompt into Gemini or ChatGPT to build it.' },
+  fields: [
+    { key: 'format', label: { ar: 'نوع اللعبة', en: 'Game format' }, type: 'select', options: Object.entries(GAME_FORMATS).map(([value, f]) => ({ value, label: f.label })) },
+    { key: 'style', label: { ar: 'أسلوب اللعبة', en: 'Game style' }, type: 'select', options: opt(GAME_STYLES) },
+    SUBJECT, GRADE, TOPIC,
+    { key: 'players', label: { ar: 'طريقة اللعب', en: 'How they play' }, type: 'select', options: [
+      { value: 'solo', label: { ar: 'فردي', en: 'Individually' } }, { value: 'pairs', label: { ar: 'ثنائي', en: 'In pairs' } }, { value: 'teams', label: { ar: 'فرق', en: 'In teams' } }] },
+    { key: 'minutes', label: { ar: 'مدة اللعبة (دقيقة)', en: 'Game length (minutes)' }, type: 'number', placeholder: { ar: '10', en: '10' } },
+    { key: 'level', label: { ar: 'مستوى الصعوبة', en: 'Difficulty' }, type: 'select', options: [
+      { value: 'mixed', label: { ar: 'متدرج (سهل ثم أصعب)', en: 'Graded (easy to hard)' } }, { value: 'easy', label: { ar: 'سهل (مراجعة)', en: 'Easy (revision)' } }, { value: 'hard', label: { ar: 'متحدٍّ', en: 'Challenging' } }] },
+    { key: 'notes', label: { ar: 'تفاصيل إضافية (اختياري)', en: 'Extra details (optional)' }, type: 'textarea', placeholder: { ar: 'مثال: الألوان أزرق وأخضر، شخصية قطة، 12 سؤالًا…', en: 'e.g. blue and green colours, a cat character, 12 questions…' } },
+    OUT_LANG,
+  ],
+  build: (v, L) => {
+    const f = GAME_FORMATS[v.format || 'web'] ?? GAME_FORMATS.web;
+    const style = GAME_STYLES[v.style || 'quizshow'] ?? GAME_STYLES.quizshow;
+    const players = { solo: { ar: 'فردي', en: 'individual' }, pairs: { ar: 'ثنائي', en: 'in pairs' }, teams: { ar: 'فرق', en: 'in teams' } }[v.players || 'solo']![L];
+    const level = { mixed: { ar: 'متدرج من السهل إلى الأصعب', en: 'graded from easy to hard' }, easy: { ar: 'سهل للمراجعة', en: 'easy, for revision' }, hard: { ar: 'متحدٍّ', en: 'challenging' } }[v.level || 'mixed']![L];
+    const out = v.outLang || (L === 'ar' ? 'ar' : 'en');
+    return block(
+      pick(L, { ar: 'أنت مصمّم ألعاب تعليمية ومعلم خبير. أريد لعبة صفية قصيرة تخدم هدف الدرس وليست للتسلية فقط.', en: 'You are an educational game designer and expert teacher. I want a short classroom game that serves the lesson objective, not just entertainment.' }),
+      '', line(pick(L, { ar: 'المادة', en: 'Subject' }), v.subject), line(pick(L, { ar: 'الصف', en: 'Grade' }), v.grade), line(pick(L, { ar: 'الموضوع', en: 'Topic' }), v.topic),
+      line(pick(L, { ar: 'أسلوب اللعبة', en: 'Style' }), style[L]), line(pick(L, { ar: 'طريقة اللعب', en: 'Play mode' }), players), line(pick(L, { ar: 'المدة', en: 'Length' }), v.minutes ? `${v.minutes} ${pick(L, { ar: 'دقيقة', en: 'minutes' })}` : ''),
+      line(pick(L, { ar: 'الصعوبة', en: 'Difficulty' }), level), line(pick(L, { ar: 'تفاصيل إضافية', en: 'Extra details' }), v.notes),
+      '', f.ask[L], '',
+      pick(L, { ar: 'القواعد: المحتوى العلمي يجب أن يكون صحيحًا ومناسبًا للعمر؛ لا تخترع معلومات؛ إن لم تكن متأكدًا من معلومة فاسألني. أضف في النهاية سؤالين تأمليين أطرحهما على الطالبات بعد اللعبة لربطها بهدف الدرس.', en: 'Rules: the content must be accurate and age-appropriate; do not invent facts; if unsure about a fact, ask me. At the end add two reflection questions I can ask students after the game to connect it to the lesson objective.' }),
+      pick(L, { ar: `اكتب كل النصوص بـ${langName(out, L)}.`, en: `Write all text in ${langName(out, L)}.` }));
+  },
+};
+
 export function missingRequired(t: Template, v: Values): string[] {
   return t.fields.filter((f) => f.required && !(v[f.key] ?? '').trim()).map((f) => f.key);
 }
 export const defaultValues = (t: Template): Values => Object.fromEntries(t.fields.map((f) => [f.key, f.type === 'select' ? f.options[0].value : '']));
+TEMPLATES.push(GAME_TEMPLATE);

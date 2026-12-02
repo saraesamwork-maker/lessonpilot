@@ -8,7 +8,7 @@ export const Logo = ({ size = 34 }: { size?: number }) => (
 
 export function Layout({ children }: { children: ReactNode }) {
   const { t, lang, setLang } = useI18n();
-  const links: [string, Parameters<typeof t>[0]][] = [['/quiz', 'nav.quiz'], ['/cover', 'nav.cover'], ['/prompts', 'nav.prompts'], ['/results', 'nav.results']];
+  const links: [string, Parameters<typeof t>[0]][] = [['/exam', 'nav.exam'], ['/worksheet', 'nav.worksheet'], ['/game', 'nav.game'], ['/results', 'nav.results']];
   return (
     <div className="app">
       <a className="skip" href="#main">{t('a11y.skip')}</a>
@@ -17,8 +17,8 @@ export function Layout({ children }: { children: ReactNode }) {
           <Link to="/" className="brand"><Logo /><span className="brand__name">Lesson<b>Pilot</b></span></Link>
           <nav className="nav__links" aria-label={t('a11y.nav')}>
             {links.map(([to, k]) => <NavLink key={to} to={to} className={({ isActive }) => (isActive ? 'active' : '')}>{t(k)}</NavLink>)}
-            <NavLink to="/school" className={({ isActive }) => (isActive ? 'active' : '')}>{t('nav.school')}</NavLink>
           </nav>
+          <NavLink to="/school" className="nav__gear" aria-label={t('nav.school')} title={t('nav.school')}>⚙</NavLink>
           <button className="btn btn--ghost btn--sm" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')} aria-label={t('a11y.lang')}>{lang === 'ar' ? 'English' : 'العربية'}</button>
         </div>
       </header>

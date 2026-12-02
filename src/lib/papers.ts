@@ -1,4 +1,4 @@
 import { useStored } from './storage';
-import type { Paper } from './quiz';
+import { normalizePaper, type Paper } from './quiz';
 
-export const usePapers = () => useStored<Paper[]>('lp.papers', []);
+export const usePapers = () => useStored<Paper[]>('lp.papers', [], (v) => (Array.isArray(v) ? v.map(normalizePaper) : []));

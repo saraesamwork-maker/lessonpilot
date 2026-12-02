@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyVersion, checkQuestions, newPaper, newQuestion, parseQuestions, totalMarks } from '../src/lib/quiz';
+import { applyVersion, checkQuestions, hasCoverPage, newPaper, newQuestion, normalizePaper, parseQuestions, totalMarks } from '../src/lib/quiz';
 
 describe('parseQuestions', () => {
   it('parses English MCQ, true/false and short answers with the exact format we ask the AI for', () => {
@@ -85,7 +85,7 @@ describe('papers', () => {
   });
 
   it('versions are deterministic and keep the answer key correct after shuffling options', () => {
-    const p = newPaper('exam');
+    const p = newPaper('final');
     p.questions = Array.from({ length: 6 }, (_, i) => ({ ...newQuestion('mcq'), text: `Q${i}`, options: ['A', 'B', 'C', 'D'], correct: i % 4 }));
     p.version = 'B';
     const a = applyVersion(p), b = applyVersion(p);
@@ -96,5 +96,23 @@ describe('papers', () => {
     }
     p.version = '';
     expect(applyVersion(p)).toBe(p.questions);
+  });
+});
+
+describe('paper kinds and migration', () => {
+  it('exams and review sheets get a cover page; quizzes and worksheets a compact header', () => {
+    expect(['midterm', 'final', 'review'].every((k) => hasCoverPage(k as never))).toBe(true);
+    expect(['quiz', 'worksheet'].some((k) => hasCoverPage(k as never))).toBe(false);
+  });
+  it('papers saved by the first version are upgraded (kinds renamed, new fields added, old cover fields dropped)', () => {
+    const old = { id: 'x', title: 'Old', kind: 'exam', lang: 'en', subject: 'Science', showCover: true, coverStyle: 'modern', useSchool: false, questions: [{ ...newQuestion('tf'), text: 'q' }], updatedAt: 1 };
+    const p = normalizePaper(old) as unknown as Record<string, unknown>;
+    expect(p.kind).toBe('final');
+    expect(p.track).toBe('international');
+    expect(p.year).toBe(''); expect(p.principal).toBe('');
+    expect(p).not.toHaveProperty('coverStyle'); expect(p).not.toHaveProperty('useSchool');
+    expect(p.subject).toBe('Science');
+    expect(normalizePaper({ kind: 'homework' }).kind).toBe('worksheet');
+    expect(normalizePaper(null).questions).toEqual([]);
   });
 });
